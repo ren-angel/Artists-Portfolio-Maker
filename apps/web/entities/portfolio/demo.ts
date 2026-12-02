@@ -159,6 +159,8 @@ export function demo(template: Template, lang: Lang): Draft {
     home: id(1),
     step: 7,
     theme: { ...initialDraft("").theme, template, accent: templateAccent[template] },
+    shop: initialDraft("").shop,
+    club: initialDraft("").club,
     commissions: commissionSchema.parse(template === "creative" ? {
       status: "open", currency: "BRL", turnaround: pick(L("1–3 weeks", "1–3 semanas")),
       note: pick(L("Three slots for character illustration this round.", "Três vagas para ilustração de personagens nesta rodada.")),

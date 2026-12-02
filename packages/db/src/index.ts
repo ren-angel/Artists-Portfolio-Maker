@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql, type SQL } from "drizzle-orm";
 import * as schema from "./schema.ts";
 export { sql, schema };
+export type { SQL };
 export function connect(url: string) {
   const pool = new pg.Pool({
     connectionString: url,

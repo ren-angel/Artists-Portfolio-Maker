@@ -76,6 +76,28 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
             tx,
             sql`select page_id,name,bytes from product_assets where site_id=${s.id}`,
           ),
+          // Personal data the artist controls as the data controller.
+          commissionRequests: await rows(
+            tx,
+            sql`select type_name as "type",intake,name,email,description,deadline::text as deadline,budget_min as "budgetMin",
+              budget_max as "budgetMax",currency,refs as "references",status,created_at as "createdAt" from commission_requests
+              where site_id=${s.id} order by created_at`,
+          ),
+          audience: await rows(
+            tx,
+            sql`select list,page_id as "seriesPage",email,status,created_at as "createdAt",confirmed_at as "confirmedAt"
+              from audience_members where site_id=${s.id} order by created_at`,
+          ),
+          newsletters: await rows(
+            tx,
+            sql`select subject,body,recipients,created_at as "createdAt" from club_broadcasts where site_id=${s.id} order by created_at`,
+          ),
+          clientAccess: await rows(
+            tx,
+            sql`select p.kind,p.item_id as item,p.password_hash is not null as "hasPassword",
+              (select count(*)::int from share_links l where (l.site_id,l.kind,l.item_id)=(p.site_id,p.kind,p.item_id) and l.revoked_at is null) as "activeLinks"
+              from protected_items p where p.site_id=${s.id}`,
+          ),
           media: (await rows<{ id: string }>(tx, sql`select id from assets where site_id=${s.id}`)).map(
             (a) => env.APP_ORIGIN + "/api/media/" + s.id + "/" + a.id + "/master",
           ),

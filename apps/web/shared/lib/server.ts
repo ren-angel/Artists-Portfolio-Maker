@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { draftSchema } from "@doodallery/shared";
+import { draftSchema, type LockedItem } from "@doodallery/shared";
 import type { Lang } from "./copy";
 import { apiOrigin, internalHeaders } from "./internal-api";
 export const brand = () => process.env.PLATFORM_NAME || "Doodallery";
@@ -16,12 +16,24 @@ export async function language(): Promise<Lang> {
     ? "en"
     : "pt-BR";
 }
-export const published = cache(async (handle: string, chapter = "index", series = "") => {
+/** Signed access grants for protected pages, held as `dga_*` cookies. */
+export async function accessGrants() {
+  return (await cookies())
+    .getAll()
+    .filter((c) => /^dga_[0-9a-f]{16}$/.test(c.name) && c.value.length < 600)
+    .slice(0, 40)
+    .map((c) => c.value);
+}
+export const published = cache(async (handle: string, chapter = "index", series = "", anonymous = false) => {
+  const grants = anonymous ? [] : await accessGrants();
   const r = await fetch(
     apiOrigin() +
       "/public/" +
       encodeURIComponent(handle) + (chapter ? "?"+new URLSearchParams({chapter,series}) : ""),
-    { cache: "no-store", headers: internalHeaders() },
+    {
+      cache: "no-store",
+      headers: { ...internalHeaders(), ...(grants.length && { "x-access-grants": grants.join(",") }) },
+    },
   );
   if (r.status === 404 || r.status === 400) notFound();
   if (!r.ok) throw Error("Portfolio temporarily unavailable");
@@ -32,6 +44,11 @@ export const published = cache(async (handle: string, chapter = "index", series 
     indexable: data.indexable !== false,
     draft: draftSchema.parse(data.draft),
     domain: (data.domain as string | null) ?? null,
+    /** Protected items this visitor cannot open (rendered as a lock screen). */
+    locked: (data.locked ?? []) as LockedItem[],
+    /** Every protected item: never indexed nor previewed on social media. */
+    protected: (data.protected ?? []) as { kind: "page" | "gallery"; id: string }[],
+    audience: data.audience === true,
   };
 });
 

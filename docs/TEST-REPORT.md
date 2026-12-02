@@ -1,5 +1,23 @@
 # Test report · 15 November 2026
 
+## Addendum · 2 December 2026 · creator tools
+
+Ran on Windows 10 with Node from the local install. **No PostgreSQL server was available** (starting one was not permitted in that session), so every database-backed command is pending.
+
+| Command | Result |
+| --- | --- |
+| `pnpm lint` (`eslint apps packages tests`) | Pass, 0 warnings |
+| `pnpm typecheck` (root + web) | Pass |
+| `pnpm test:unit` | **55/55 pass**, including 18 new cases in `tests/creator-tools.test.ts` |
+| API bundle (esbuild) | Pass, 230 kB |
+| Web `next build` | Pass. New routes: `/subscriptions`, `/site/[handle]/forms/[action]`, `/site/[handle]/s/[token]`, `/site/[handle]/go/buy/[page]` |
+| `pnpm db:test:migrate` (0011–0014) | **Not run**: no database |
+| `pnpm test:sql` (new creator-tool constraint block) | **Not run**: no database |
+| `pnpm test` (adds `tests/creator-flows.test.ts`) | **Not run**: no database |
+| `pnpm e2e` (adds `tests/browser/creator-tools.spec.ts`, 390×844 visitor) | **Not run**: needs the database and dev servers. Visual baselines are unchanged: demo pages have no forms, products or club. |
+
+Before release, run the four pending commands against a disposable database and record their results here.
+
 Branch `refactor/ddd-production-readiness`. All commands below were executed on the development machine (Node 24.22, pnpm 10.32.1, PostgreSQL 16 in Docker on port 5433, Chromium via Playwright 1.65). Nothing ran against production providers.
 
 ## Environment

@@ -36,7 +36,7 @@ export type EditorProps = {
   onResend: () => Promise<void>;
   onUpload: (files: File[]) => void;
   onPreview: (pageId: string) => void;
-  onExit: (tab?: "galleries" | "library" | "pages" | "commissions" | "billing") => void;
+  onExit: (tab?: "galleries" | "library" | "pages" | "commissions" | "billing" | "audience") => void;
   features: Features;
   creativeEnabled?: boolean; flush:()=>Promise<void>;
   /** Page to open first; defaults to the home page. */

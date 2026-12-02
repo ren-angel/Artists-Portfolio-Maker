@@ -18,6 +18,12 @@ export type Limits = {
 };
 export type Features = {
   privateDownloads:boolean;
+  /** Paid plans may hide the "Made with" platform credit. Free always shows it. */
+  removeBranding: boolean;
+  /** Mail Club: confirmed digital signups and newsletters sent from the studio. */
+  mailClub: boolean;
+  /** Password or revocable private-link access to pages and galleries. */
+  privateSharing: boolean;
   customDomain: boolean;
   commissions: boolean;
   /** basic: template, palette, typeface, navigation. more: shape, shadow,
@@ -26,7 +32,18 @@ export type Features = {
   appearance: "basic" | "more" | "advanced";
   analytics: "basic" | "advanced";
 };
-export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features };
+/** Volume quotas for the audience and client tools. The API enforces them. */
+export type Quotas = {
+  /** Commission requests and waitlist entries accepted per rolling 30 days. */
+  requestsPerMonth: number;
+  /** Confirmed subscribers (series followers plus Mail Club members) per site. */
+  subscribers: number;
+  /** Mail Club newsletters sent to the list per rolling 30 days. */
+  broadcastsPerMonth: number;
+  /** Unrevoked private client links per site. */
+  shareLinks: number;
+};
+export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features; quotas: Quotas };
 export type Price = { amount: number; currency: string };
 export type PriceBook = Record<Exclude<PlanId, "free">, Record<Cycle, Price>>;
 
@@ -36,19 +53,22 @@ export const plans: Record<PlanId, Plan> = {
     id: "free",
     rank: 0,
     limits: { sites: 1, pages: 5, artworks: 50, storage: 200 * MB, upload: 12 * MB },
-    features: { privateDownloads:false, customDomain: false, commissions: false, appearance: "basic", analytics: "basic" },
+    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, appearance: "basic", analytics: "basic" },
+    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0 },
   },
   artist: {
     id: "artist",
     rank: 1,
     limits: { sites: 1, pages: 15, artworks: 350, storage: 2048 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, customDomain: true, commissions: true, appearance: "more", analytics: "basic" },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "more", analytics: "basic" },
+    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20 },
   },
   studio: {
     id: "studio",
     rank: 2,
     limits: { sites: 1, pages: 30, artworks: 1500, storage: 10240 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, customDomain: true, commissions: true, appearance: "advanced", analytics: "advanced" },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "advanced", analytics: "advanced" },
+    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100 },
   },
 };
 

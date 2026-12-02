@@ -51,6 +51,9 @@ https:// {
 ### Scheduled work and monitoring
 - Run `pnpm cleanup` hourly. It does upload/session cleanup, object garbage collection, billing event retries, time-based subscription transitions, bounded provider re-reads for pending and past-due purchases, retried provider cancellations, domain re-verification and analytics retention. It logs one JSON line per failing step.
 - `GET /health` checks database connectivity and the required portfolio, artwork and billing columns, and reports the billing driver. Alert on non-200 responses, API 5xx, unprocessed provider events older than one hour, and subscriptions with `sync_error` (`/admin/billing`).
+- Scheduled chapters and queued email (requests, confirmations, chapter notices, newsletters) need a tick at least once a minute. The API runs it in-process every `SCHEDULER_INTERVAL_SECONDS` (default 60). On platforms that scale the API to zero or run many replicas, set it to `0` and run `pnpm jobs` from a minute scheduler with the API environment. The outbox claims rows with `SKIP LOCKED` and deduplicates by key, so overlapping ticks are safe. Alert on `mail_outbox` rows with `attempts >= 10` (parked after repeated failures).
+- Keep `AUDIENCE_EMAIL=off` until the Resend sender (`MAIL_FROM`) is verified, then turn it on to open series follows and the Mail Club. Commission request emails use the same outbox and are not gated by this flag.
+- Apply migrations `0011`-`0014` before deploying the creator-tool API. Exclude tokens in `/s/<token>`, `/subscriptions#…` and `/api/audience/one-click/<token>` from access logs or redact the last path segment: they grant access or unsubscribe. See [CREATOR-TOOLS.md](CREATOR-TOOLS.md).
 - Grant operators with `pnpm admin grant person@example.com`. Admin actions are recorded in `admin_audit`.
 
 ### Backups and recovery

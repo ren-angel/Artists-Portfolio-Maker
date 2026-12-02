@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   contactHref,
   safeLink,
+  showsPlatformCredit,
   type Art, type Chapter,
   type Block,
   type Draft,
@@ -27,6 +28,8 @@ export type PortfolioProps = {
   brand?: string;
   /** Public pages route contact links through a counting redirect. */
   track?: boolean;
+  /** Email follows and Mail Club signups are enabled on this server. */
+  audience?: boolean;
   selectBlock?: (id: string) => void;
   selected?: string;
 };
@@ -39,6 +42,12 @@ export type Ctx = {
   editing: boolean;
   readerPage?: number;
   brand: string;
+  /** "Made with" credit: always on Free; paid plans may hide it. */
+  credit: boolean;
+  /** Public form endpoint, only on live portfolio pages (not previews). */
+  formAction: ((action: "request" | "follow" | "club" | "unlock") => string) | null;
+  /** Live page on a server with audience email on: show follow and signup forms. */
+  audience: boolean;
   year: number;
   arts: Map<string, Art>;
   galleries: Gallery[];
@@ -97,6 +106,7 @@ export function context(
     readerPage,
     brand = "Doodallery",
     track = false,
+    audience = false,
     selectBlock,
   }: PortfolioProps,
   route: Route,
@@ -120,6 +130,9 @@ export function context(
     editing: Boolean(selectBlock),
     readerPage,
     brand,
+    credit: showsPlatformCredit(d.theme),
+    formAction: track && !selectBlock ? (action) => href("/forms/" + action) : null,
+    audience: audience && track && !selectBlock,
     year: new Date().getFullYear(),
     arts,
     galleries,

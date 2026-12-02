@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import {
-  BookOpen, Users, FolderKanban, ShoppingBag,
+  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp,
   ChevronLeft,
   ExternalLink,
   FileText,
@@ -37,10 +37,14 @@ export type Tab =
   | "library"
   | "theme"
   | "commissions"
+  | "requests"
   | "comics"
   | "characters"
   | "projects"
   | "shop"
+  | "audience"
+  | "sharing"
+  | "migration"
   | "analytics"
   | "domains"
   | "billing"
@@ -53,6 +57,7 @@ const STUDIO: { id: Tab; icon: typeof LayoutDashboard; key: Key }[] = [
   { id: "library", icon: Images, key: "library" },
   { id: "theme", icon: Palette, key: "theme" },
   { id: "commissions", icon: Receipt, key: "commissions" },
+  { id: "requests", icon: Inbox, key: "requestsNav" },
 ];
 /* Specialist content (Phase 3). Each entry opens Pages filtered to one kind. */
 const CREATE: typeof STUDIO = [
@@ -62,11 +67,16 @@ const CREATE: typeof STUDIO = [
   { id: "shop", icon: ShoppingBag, key: "shopNav" },
 ];
 const GROWTH: typeof STUDIO = [
+  { id: "audience", icon: Mail, key: "audienceNav" },
+  { id: "sharing", icon: KeyRound, key: "sharingNav" },
   { id: "analytics", icon: LineChart, key: "analytics" },
   { id: "domains", icon: Globe, key: "domains" },
   { id: "billing", icon: CreditCard, key: "billing" },
 ];
-const ACCOUNT: typeof STUDIO = [{ id: "settings", icon: Settings, key: "settingsNav" }];
+const ACCOUNT: typeof STUDIO = [
+  { id: "migration", icon: ArrowDownUp, key: "migrationNav" },
+  { id: "settings", icon: Settings, key: "settingsNav" },
+];
 
 type Props = {
   l: Lang;

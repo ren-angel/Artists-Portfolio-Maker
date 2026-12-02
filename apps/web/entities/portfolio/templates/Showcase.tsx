@@ -98,9 +98,11 @@ function Footer({ ctx }: { ctx: Ctx }) {
             </a>
           ))}
           {ctx.d.theme.footerText && <span>{ctx.d.theme.footerText}</span>}
-          <span>
+          {ctx.credit && (
+            <span>
             {ctx.tr("Made with", "Feito com")} {ctx.brand}
           </span>
+          )}
         </span>
       </W>
     </footer>

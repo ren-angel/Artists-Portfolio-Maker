@@ -24,6 +24,7 @@ export const library: { type: Block["type"]; hint: readonly [string, string] }[]
   { type: "commissionStatus", hint: ["Open, closed or waitlist", "Abertas, fechadas ou espera"] },
   { type: "commissionPrices", hint: ["Types and prices", "Tipos e valores"] },
   { type: "commissionTerms", hint: ["Rules and terms", "Regras e termos"] },
+  { type: "mailClub", hint: ["Newsletter or club by post", "Clube por e-mail ou correio"] },
   ...creativeBlockTypes.map(type=>({type,hint:["",""] as const})),
 ];
 

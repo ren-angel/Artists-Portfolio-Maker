@@ -14,6 +14,10 @@ import { billingRoutes, endAll, provider as billingProvider, type BillingProvide
 import { domainRoutes, realNetwork, type Network } from "./modules/domains/index.ts";
 import { analyticsRoutes } from "./modules/analytics/index.ts";
 import { adminRoutes } from "./modules/administration/index.ts";
+import { commissionRoutes } from "./modules/commissions/index.ts";
+import { audienceRoutes } from "./modules/audience/index.ts";
+import { accessRoutes } from "./modules/access/index.ts";
+import { migrationRoutes } from "./modules/migration/index.ts";
 
 /* Composition root: builds adapters from configuration and registers each
    bounded context's routes. Modules communicate only through their index.ts. */
@@ -58,13 +62,20 @@ export async function createApp(
   domainRoutes(app, db, env, network);
   analyticsRoutes(app, db, env);
   adminRoutes(app, db, env, billing);
+  commissionRoutes(app, db, env);
+  audienceRoutes(app, db, env);
+  accessRoutes(app, db, env);
+  migrationRoutes(app, db, env, store);
 
   app.get("/health", async (_req, reply) => {
     try {
       // Parse the columns required by the current draft and commercial routes.
       // LIMIT 0 checks compatibility even on an empty portfolio database.
-      await db.execute(sql`select s.discoverable,a.details,b.period_end
-        from sites s, artworks a, subscriptions b, creative_pages c, product_assets f limit 0`);
+      await db.execute(sql`select s.discoverable,a.details,b.period_end,c.follow,h.release_at,q.status,o.dedupe_key,
+          m.token,n.recipients,x.version,l.token_digest,i.planned
+        from sites s, artworks a, subscriptions b, creative_pages c, product_assets f, comic_chapters h,
+          commission_requests q, mail_outbox o, audience_members m, chapter_notices n, protected_items x,
+          share_links l, imports i limit 0`);
       return { ok: true, billing: billing.name, live: billing.live };
     } catch {
       return reply.code(503).send({ ok: false });

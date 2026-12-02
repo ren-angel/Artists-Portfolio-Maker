@@ -19,6 +19,21 @@ export const checkoutUrl = z
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password;
   });
+/** An explicit wall-clock time in a named IANA time zone, for example
+    { local: "2026-12-05T18:00", timeZone: "America/Sao_Paulo" }. The UTC
+    instant is derived from both, so the author's intent survives DST rules. */
+export const chapterScheduleSchema = z.object({
+  local: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/),
+  timeZone: z.string().min(1).max(64).refine((zone) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  }),
+});
+export type ChapterSchedule = z.infer<typeof chapterScheduleSchema>;
 export const chapterSchema = z.object({
   id: z.uuid(),
   title: z.string().trim().min(1).max(120),
@@ -26,6 +41,9 @@ export const chapterSchema = z.object({
   date: z.iso.date().nullable(),
   cover: z.uuid().nullable(),
   artIds: ids(250),
+  /** Scheduled release. A chapter with a future schedule stays out of every
+      publication until the release job adds it to the active snapshot. */
+  schedule: chapterScheduleSchema.nullable().optional(),
 });
 export const creativeSchema = z
   .object({
@@ -46,12 +64,16 @@ export const creativeSchema = z
     related: ids(100).default([]),
     chapters: z.array(chapterSchema).max(150).default([]),
     link: z.union([checkoutUrl, z.literal("")]).default(""),
+    /** Comic series: readers may follow new chapters by email. */
+    follow: z.boolean().default(true),
     sale: z
       .object({
         price: z.number().nonnegative().max(1000000),
         currency: z.string().regex(/^[A-Z]{3}$/),
         checkout: z.union([checkoutUrl, z.literal("")]),
         available: z.boolean(),
+        /** Shown to buyers; fulfilment stays with the external store. */
+        format: z.enum(["digital", "physical"]).optional(),
       })
       .optional(),
   })
@@ -71,7 +93,7 @@ export function newCreative(kind: Creative["kind"]): Creative {
   return creativeSchema.parse({
     kind,
     ...(kind === "product" && {
-      sale: { price: 0, currency: "BRL", checkout: "", available: false },
+      sale: { price: 0, currency: "BRL", checkout: "", available: false, format: "digital" },
     }),
   });
 }
@@ -89,7 +111,7 @@ export const creativeLabels = {
   comparison: ["Before and after", "Antes e depois"],
   carousel: ["Image carousel", "Carrossel de imagens"],
   processSteps: ["Artwork process", "Processo de criação"],
-  productCards: ["Digital products", "Produtos digitais"],
+  productCards: ["Shop catalog", "Catálogo da lojinha"],
   downloadLink: ["Free download link", "Link de download gratuito"],
   collections: ["Featured collections", "Coleções em destaque"],
   columns: ["Columns", "Colunas"],

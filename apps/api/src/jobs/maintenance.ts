@@ -4,6 +4,9 @@ import { collectGarbage, expireReservations, storage } from "../modules/media/in
 import { maintain, provider } from "../modules/billing/index.ts";
 import { recheckDomains } from "../modules/domains/index.ts";
 import { pruneAnalytics } from "../modules/analytics/index.ts";
+import { pruneOutbox } from "../modules/notifications/index.ts";
+import { expireImports } from "../modules/migration/index.ts";
+import { tick } from "./scheduler.ts";
 
 /* Hourly maintenance (`pnpm cleanup`). Each step is independent so one
    failing provider does not block the others. Logs one JSON line per failure. */
@@ -20,6 +23,10 @@ try {
     ["billing", () => maintain(db, provider(env))],
     ["domains", () => recheckDomains(db, env)],
     ["analytics", () => pruneAnalytics(db, env)],
+    ["imports", () => expireImports(db)],
+    ["outbox", () => pruneOutbox(db)],
+    // Catch-up for deployments without the minute scheduler.
+    ["scheduler", () => tick(db, env)],
   ] as const)
     await step().catch((err: Error) =>
       console.error(JSON.stringify({ job: "maintenance", step: name, error: err.message })),

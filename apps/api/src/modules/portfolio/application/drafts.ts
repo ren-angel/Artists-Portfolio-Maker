@@ -8,6 +8,7 @@ import { prune, usage } from "../../media/index.ts";
 import { assertArtworkAssets, assertPageQuota, checkCreativeChanges } from "../domain/rules.ts";
 import { readDraft, writeDraft } from "../infrastructure/draft-repository.ts";
 import { recordPageChanges } from "../infrastructure/creative-repository.ts";
+import { syncReleases } from "./releases.ts";
 
 /* Studio draft use cases. Saves are optimistic: the caller supplies the
    revision it edited and a stale revision fails with 409 conflict. */
@@ -74,6 +75,7 @@ export function draftService(db: Database, env: Config) {
         const previous = await readDraft(tx, s);
         checkCreativeChanges(previous, draft, creativeOn, limits.pages * env.CHAPTERS_PER_PLAN_PAGE);
         await recordPageChanges(tx, s.id, version, previous, draft);
+        await syncReleases(tx, s, draft);
         await writeDraft(tx, s.id, draft);
         await prune(tx, s.id);
         await tx.execute(sql`update sites set version=version+1 where id=${s.id}`);

@@ -1,10 +1,13 @@
 import { sql, first, type Database } from "@doodallery/db";
-import { draftSchema, entitle, plans, publishable, type PlanId } from "@doodallery/shared";
+import { draftSchema, entitle, plans, publishable, restrictDraft, type LockedItem, type PlanId } from "@doodallery/shared";
 import type { Config } from "../../../platform/config.ts";
 import { assert } from "../../../platform/errors.ts";
 import { owned } from "../../tenancy/index.ts";
 import { entitlement, planSql } from "../../entitlements/index.ts";
 import { prune } from "../../media/index.ts";
+import { announceChapters } from "../../audience/index.ts";
+import { lockedFor } from "../../access/index.ts";
+import { markReleased } from "./releases.ts";
 import { assertCanPublish, trimToChapter } from "../domain/rules.ts";
 import { readDraft } from "../infrastructure/draft-repository.ts";
 
@@ -20,10 +23,11 @@ export function publicationService(db: Database, env: Config) {
       const s = await owned(tx, site, user.id);
       assert(s.version === version, 409, "conflict");
       let published: string | null = null;
+      let snapshot: ReturnType<typeof publishable> | null = null;
       if (action === "publish") {
         assertCanPublish(user);
         const { plan } = await entitlement(tx, env, user.id);
-        const snapshot = publishable(await readDraft(tx, s), plan);
+        snapshot = publishable(await readDraft(tx, s), plan);
         const rev = await first<{ id: string }>(
           tx,
           sql`insert into revisions(site_id,snapshot) values(${s.id},${JSON.stringify(snapshot)}::jsonb) returning id`,
@@ -39,6 +43,12 @@ export function publicationService(db: Database, env: Config) {
       // Only the active publication is retained; releasing others unpins their images.
       await tx.execute(sql`delete from revisions where site_id=${s.id} and id is distinct from ${published}`);
       await prune(tx, s.id);
+      if (snapshot) {
+        // Chapters public for the first time notify followers once; the
+        // outbox delivers after this transaction commits.
+        await markReleased(tx, s.id, snapshot);
+        await announceChapters(tx, env, s.id, snapshot);
+      }
       await tx.execute(sql`insert into events(user_id,event) values(${user.id},${action})`);
       return { published, version: version + 1 };
     });
@@ -49,7 +59,7 @@ export function publicationService(db: Database, env: Config) {
     unpublish: (user: User, site: string, version: number) => transition(user, site, version, "unpublish"),
 
     /** The active publication of an unrestricted artist, or 404. */
-    async readPublic(handle: string, view: { chapter?: string; series?: string }) {
+    async readPublic(handle: string, view: { chapter?: string; series?: string }, grants: string[] = []) {
       const record = await first<{
         id: string;
         revision: string;
@@ -68,15 +78,23 @@ export function publicationService(db: Database, env: Config) {
       const features = plans[record.plan].features;
       // Entitlements are re-applied on every read, so a lapsed plan reverts
       // the public site to free features without republishing or data loss.
-      const snapshot = draftSchema.parse(record.draft);
+      const stored = draftSchema.parse(record.draft);
+      // Password and private-link protection apply to the active publication
+      // immediately; locked items are removed before anything else.
+      const access = await lockedFor(db, env, record.id, stored.home, grants);
+      const { draft: snapshot, locked } = restrictDraft(stored, access);
       return {
         id: record.id,
         revision: record.revision,
         indexable: record.indexable,
+        // Released chapters stay public whatever the clock says.
         draft: view.chapter
-          ? publishable(trimToChapter(snapshot, view.series, view.chapter), record.plan)
+          ? publishable(trimToChapter(snapshot, view.series, view.chapter), record.plan, new Date(8.64e15))
           : entitle(snapshot, features),
         domain: features.customDomain ? record.domain : null,
+        locked: locked as LockedItem[],
+        protected: access.protected.map((p) => ({ kind: p.kind, id: p.id })),
+        audience: env.AUDIENCE_EMAIL === "on",
       };
     },
   };

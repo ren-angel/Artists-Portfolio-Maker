@@ -1,4 +1,6 @@
 import { readerPageNumber } from "../../../../entities/portfolio/templates/kit";
+import { lockedRoute, type Draft } from "@doodallery/shared";
+import { LockScreen } from "../../../../entities/portfolio/LockScreen";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { after } from "next/server";
@@ -19,11 +21,28 @@ function loadPortfolio(handle: string, path: string[]) {
   return published(handle);
 }
 type Props = { params: Promise<{ handle: string; path?: string[] }> };
+/** Whether a route shows a password or link protected page or gallery. */
+function protectedRoute(d: Draft, path: string[], items: { kind: "page" | "gallery"; id: string }[]) {
+  if (!items.length) return false;
+  if (path[0] === "galleries") {
+    const g = d.galleries.find((x) => x.slug === path[1]);
+    return Boolean(g && items.some((i) => i.kind === "gallery" && i.id === g.id));
+  }
+  if (path[0] === "works") return items.length > 0;
+  const p = d.pages.find((x) => x.slug === path[0]);
+  return Boolean(p && items.some((i) => i.kind === "page" && i.id === p.id));
+}
 export async function generateMetadata({ params }: Props) {
   const { handle, path = [] } = await params;
-  const { draft, id, domain, indexable } = await loadPortfolio(handle, path);
+  const { draft, id, domain, indexable, locked, protected: guarded } = await loadPortfolio(handle, path);
+  const lock = lockedRoute(locked, path);
+  if (lock)
+    // Locked: only the item's title, never its description or images.
+    return { title: lock.title + " · " + draft.title, robots: { index: false, follow: false } };
   const item = matchPage(draft, path);
   if (!item) notFound();
+  // Protected content opened with a grant is never indexed or previewed.
+  const hidden = protectedRoute(draft, path, guarded);
   const title = path.length ? item.title + " · " + draft.title : draft.title;
   const canonical =
     publicOrigin(handle, domain) + (path.length ? "/" + path.join("/") : "");
@@ -42,13 +61,13 @@ export async function generateMetadata({ params }: Props) {
   return {
     title,
     description,
-    robots: indexable ? undefined : { index: false, follow: false },
+    robots: indexable && !hidden ? undefined : { index: false, follow: false },
     alternates: { canonical },
     openGraph: {
       title,
       description,
       url: canonical,
-      images: image ? [image] : [],
+      images: image && !hidden ? [image] : [],
     },
   };
 }
@@ -57,7 +76,15 @@ export default async function PublicPage({
   searchParams,
 }: Props & { searchParams: Promise<{ page?: string | string[] }> }) {
   const { handle, path = [] } = await params;
-  const { draft, id } = await loadPortfolio(handle, path);
+  const { draft, id, locked, audience } = await loadPortfolio(handle, path);
+  const base = (await headers()).get("x-portfolio-host") === handle ? "" : "/site/" + handle;
+  const lock = lockedRoute(locked, path);
+  if (lock)
+    return (
+      <main className="ui">
+        <LockScreen draft={draft} item={lock} action={base + "/forms/unlock"} home={base || "/"} />
+      </main>
+    );
   if (!matchPage(draft, path)) notFound();
   // Count the view after the response is sent; prefetches are not visits.
   const v = await visit();
@@ -81,7 +108,8 @@ export default async function PublicPage({
         readerPage={readerPageNumber((await searchParams).page)}
         brand={brand()}
         track
-        base={(await headers()).get("x-portfolio-host") === handle ? "" : "/site/" + handle}
+        audience={audience}
+        base={base}
       />
       <footer className="bg-paper py-3 text-center text-[11px] text-ink/45">
         <a

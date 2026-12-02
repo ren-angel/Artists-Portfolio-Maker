@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Clock, X } from "lucide-react";
 import type { Art, Block } from "@doodallery/shared";
 import { Img, Inline, Rich, plain, type Ctx } from "./kit";
 import { cn } from "../../../shared/lib/cn";
+import { RequestForm, SignupForm } from "./PublicForm";
 
 /* Commission sections and alternative artwork grids. They are shared by all
    templates and styled only with each template's palette, typeface and
@@ -126,10 +127,22 @@ export function commissionBlock(b: Block, ctx: Ctx): ReactNode {
                       </div>
                       {gallery && <a href={ctx.galleryHref(gallery)} className="mt-2 text-[12px] underline underline-offset-4">{ctx.tr("See examples", "Ver exemplos")} · {gallery.title}</a>}
                       {t.description && <p className="mt-2 text-[13px] leading-relaxed text-pf-ink/65">{t.description}</p>}
-                      {c.status !== "closed" && c.contacts.length > 0 && (
-                        <a href={ctx.contactUrl(0)} rel="noreferrer nofollow" className="mt-4 inline-flex items-center gap-1 text-[12px] font-semibold underline underline-offset-4">
-                          {ctx.tr("Request", "Solicitar")} · {t.name} <ArrowUpRight className="h-3 w-3" />
-                        </a>
+                      {ctx.formAction ? (
+                        c.status === "closed" ? (
+                          <span aria-disabled="true" className="mt-4 inline-flex items-center gap-1 text-[12px] font-semibold text-pf-ink/45">
+                            {ctx.tr("Commissions closed", "Encomendas fechadas")}
+                          </span>
+                        ) : (
+                          <a href={"#request-" + t.id} className="mt-4 inline-flex items-center gap-1 text-[12px] font-semibold underline underline-offset-4">
+                            {c.status === "waitlist" ? ctx.tr("Join waitlist", "Lista de espera") : ctx.tr("Request", "Solicitar")} · {t.name} <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        )
+                      ) : (
+                        c.status !== "closed" && c.contacts.length > 0 && (
+                          <a href={ctx.contactUrl(0)} rel="noreferrer nofollow" className="mt-4 inline-flex items-center gap-1 text-[12px] font-semibold underline underline-offset-4">
+                            {ctx.tr("Request", "Solicitar")} · {t.name} <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        )
                       )}
                       {t.turnaround && (
                         <p className="mt-auto flex items-center gap-1.5 pt-4 text-[11px] uppercase tracking-[0.12em] text-pf-ink/45">
@@ -141,10 +154,24 @@ export function commissionBlock(b: Block, ctx: Ctx): ReactNode {
                 );
               })}
             </div>
+            {ctx.formAction && (
+              <>
+                <RequestForm action={ctx.formAction("request")} lang={ctx.l} types={types.map((t) => ({ id: t.id, name: t.name }))} mode={c.status} />
+                {/* Other channels stay available, also while closed. */}
+                {c.contacts.length > 0 && (
+                  <div className="mt-5 flex flex-wrap items-center gap-3 text-[12px] text-pf-ink/60">
+                    <span>{ctx.tr("Prefer another channel?", "Prefere outro canal?")}</span>
+                    <Contacts ctx={ctx} compact />
+                  </div>
+                )}
+              </>
+            )}
           </section>
         </W>
       );
     }
+    case "mailClub":
+      return <MailClub ctx={ctx} b={b} />;
     case "commissionTerms": {
       if (!c.terms && !c.allowed.length && !c.disallowed.length) return null;
       return (
@@ -222,6 +249,59 @@ export function GridBlock({ ctx, b, works, mode }: { ctx: Ctx; b: Block; works: 
               <span className="sr-only">{plain(w.title)}</span>
             </a>
           ))}
+        </div>
+      </section>
+    </W>
+  );
+}
+
+/** Mail Club: what members receive, how often, and how to join. Digital
+    clubs collect confirmed emails here; physical clubs link to the
+    artist's external membership page (addresses and payment stay there). */
+function MailClub({ ctx, b }: { ctx: Ctx; b: Block }) {
+  const club = ctx.d.club;
+  if (club.mode === "off") return null;
+  const art = ctx.arts.get(club.artId ?? "");
+  const join = club.mode === "physical" ? ctx.link(club.joinUrl) : null;
+  return (
+    <W>
+      <section style={sy(3.5)} className={cn("grid gap-8 overflow-hidden rounded-[1.75rem] border border-pf-ink/12 bg-pf-surface p-6 csm:p-9", art && "csm:grid-cols-[1fr_1.1fr] csm:items-center")}>
+        {art && <Img ctx={ctx} art={art} className="aspect-[4/3] w-full rounded-[1.1rem] object-cover" />}
+        <div>
+          <p className={eyebrow}>
+            Mail Club · {club.mode === "physical" ? ctx.tr("by post", "pelo correio") : ctx.tr("by email", "por e-mail")}
+          </p>
+          <h2 className="mt-2 font-pf-display text-[28px] leading-[1.05] tracking-[-0.02em] csm:text-[36px]">
+            <Inline text={b.heading || club.title || "Mail Club"} em="italic text-pf-accent" />
+          </h2>
+          {club.frequency && (
+            <p className="mt-3 flex items-center gap-2 text-[12px] uppercase tracking-[0.12em] text-pf-ink/55">
+              <Clock className="h-3.5 w-3.5" /> {club.frequency}
+            </p>
+          )}
+          {(b.text || club.description) && <Rich text={b.text || club.description} className="mt-3 text-[14px] leading-relaxed text-pf-ink/65" />}
+          {club.perks.length > 0 && (
+            <ul className="mt-4 space-y-1.5">
+              {club.perks.map((x) => (
+                <li key={x} className="flex items-start gap-2 text-[13.5px] text-pf-ink/75">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pf-accent" /> {x}
+                </li>
+              ))}
+            </ul>
+          )}
+          {club.mode === "digital" &&
+            (ctx.formAction && ctx.audience ? (
+              <SignupForm action={ctx.formAction("club")} lang={ctx.l} cta={ctx.tr("Join the Mail Club", "Entrar no Mail Club")} />
+            ) : (
+              <p className="mt-5 inline-flex rounded-full bg-pf-accent px-5 py-2.5 text-[13px] font-semibold text-white">
+                {ctx.tr("Join the Mail Club", "Entrar no Mail Club")}
+              </p>
+            ))}
+          {join && (
+            <a href={join} rel="noreferrer nofollow" className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-pf-accent px-5 py-2.5 text-[13px] font-semibold text-white">
+              {ctx.tr("Become a member", "Quero participar")} <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
+          )}
         </div>
       </section>
     </W>

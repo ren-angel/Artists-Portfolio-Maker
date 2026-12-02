@@ -10,6 +10,8 @@
 | Artist | 15 | 350 | 2 GB | ✓ | ✓ | more | basic, 30 days |
 | Studio | 30 | 1,500 | 10 GB | ✓ | ✓ | advanced | advanced, 365 days |
 
+Creator tools add features and quotas to the same plans without changing prices. Artist and Studio unlock the commission request form (100 and 500 requests per 30 days), the digital Mail Club (4 and 12 newsletters per month), private share links (20 and 100) and hiding "Made with Doodallery". Free keeps the platform credit and can still gather up to 100 series followers. Quotas live in `plans.ts` next to limits. See [CREATOR-TOOLS.md](CREATOR-TOOLS.md).
+
 The Free row honours the deployment's `MAX_*` variables. All plans allow one portfolio and the same per-file upload limit.
 
 The default prices are R$12.90 or R$129.00 per year for Artist, and R$24.90 or R$249.00 per year for Studio. These are product hypotheses, not validated prices. Override them with `PLAN_PRICES` (centavos). Each purchase stores its own `amount`, `currency`, `cycle` and `plan`. Changing prices never rewrites existing subscriptions or payment history. The annual discount is the explicit yearly price.

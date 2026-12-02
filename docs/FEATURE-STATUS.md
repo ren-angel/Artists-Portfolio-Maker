@@ -53,6 +53,23 @@
 | Public artist directory and artwork discovery | Working | Opt-in; excludes unpublished, opted-out and restricted accounts; 24 per page | `platform.test.ts`, `marketing.spec.ts` |
 | Additional blocks (comparison, carousel, process, timeline, cards) | Working | Columns, character cards and video are tested; comparison, carousel, process and timeline rendering is not individually tested | `render.test.ts`, `platform.test.ts` |
 
+## Creator tools (2 December 2026)
+
+See [CREATOR-TOOLS.md](CREATOR-TOOLS.md). Database-backed suites were written but **not run** in the authoring environment (no PostgreSQL available).
+
+| Feature | Status | Notes | Tests |
+| --- | --- | --- | --- |
+| Commission request form, studio inbox, statuses, emails | Implemented, unit-tested | Open / waitlist / closed; honeypot, per-client and per-email throttles, monthly plan quota | `creator-tools.test.ts`, `creator-flows.test.ts`*, `creator-tools.spec.ts`* |
+| Scheduled chapters with timezone, single-chapter release, one notice per chapter | Implemented, unit-tested | Released by the minute tick; other draft edits stay unpublished | `creator-tools.test.ts`, `creator-flows.test.ts`* |
+| Series follows by email (double opt-in, unsubscribe, one-click) | Implemented; **off in production by flag** | `AUDIENCE_EMAIL` | `creator-flows.test.ts`*, `creator-tools.spec.ts`* |
+| Mail Club: digital (newsletter, preview, test send) or physical (external join link) | Implemented; digital part gated by `AUDIENCE_EMAIL` | Paid plans | same |
+| Shop: price, currency, availability, physical/digital, per-product buy link, store button | Implemented | Checkout, shipping and refunds stay on the artist's store | `creator-tools.test.ts` |
+| Folder/ZIP import with preview, content export | Implemented, unit-tested | Quotas, formats, size, ratio and path checks; cleanup on abort or expiry | `creator-tools.test.ts`, `creator-flows.test.ts`* |
+| Password / private-link client access, image authorization, noindex | Implemented, unit-tested | Paid plans | `creator-tools.test.ts`, `creator-flows.test.ts`*, `creator-tools.spec.ts`* |
+| Hide "Made with Doodallery" on paid plans | Implemented | Free always shows it | `creator-tools.test.ts` |
+
+\* written, pending a run against a disposable database and dev servers.
+
 ## Not implemented
 
 | Feature | Notes |
@@ -60,8 +77,8 @@
 | Multi-factor authentication | Present in the Base44 prototype (`mfa` route) only |
 | Google sign-in, "keep me signed in" toggle on the form | Omitted from the restoration; the API supports `remember` |
 | Multiple portfolios per account | Data model allows it; studio assumes one site |
-| Scheduled publication, reader accounts, automatic external purchase verification | Listed as future work in `PHASE3.md` |
-| Email notifications beyond verification/reset (receipts, renewal reminders, report outcomes) | Asaas sends its own payment emails |
+| Reader accounts, automatic external purchase verification | Listed as future work in `PHASE3.md` |
+| Email notifications for billing and moderation (receipts, renewal reminders, report outcomes) | Asaas sends its own payment emails |
 
 ## Known product gaps
 

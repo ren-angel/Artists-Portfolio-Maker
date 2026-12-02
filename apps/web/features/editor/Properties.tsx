@@ -167,6 +167,19 @@ export function Properties({
                     </select>
                   </Field>
                 )}
+                {block.type === "mailClub" && (
+                  <div className="rounded-lg bg-butter/40 px-2.5 py-2 text-[10.5px] leading-relaxed text-ink/65">
+                    {tr("Image, description, frequency and how to join come from your Mail Club settings.", "Imagem, descrição, frequência e forma de entrar vêm das configurações do Mail Club.")}{" "}
+                    <button type="button" onClick={() => onExit("audience")} className="font-medium underline underline-offset-2 hover:text-ink">
+                      {tr("Edit Mail Club", "Editar Mail Club")}
+                    </button>
+                    {!features.mailClub && (
+                      <span className="mt-1 block">
+                        {tr("Shown on your published site with Artist or Studio.", "Aparece no site publicado com Artista ou Estúdio.")}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {isCommission(block.type) && (
                   <div className="rounded-lg bg-butter/40 px-2.5 py-2 text-[10.5px] leading-relaxed text-ink/65">
                     {tr("Status, prices, terms and contacts are shared by all commission sections.", "Status, valores, termos e contatos são compartilhados por todas as seções de encomenda.")}{" "}

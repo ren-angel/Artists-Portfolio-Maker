@@ -5,6 +5,7 @@ import type { Config } from "../../../platform/config.ts";
 import { assert } from "../../../platform/errors.ts";
 import { siteId } from "../../../platform/http.ts";
 import { account } from "../../identity/index.ts";
+import { assetOpen, isGrantCookie } from "../../access/index.ts";
 import { MEDIA_SIZES } from "../domain/quota.ts";
 import { mediaService } from "../application/uploads.ts";
 import type { Storage } from "../infrastructure/object-storage.ts";
@@ -60,14 +61,23 @@ export function mediaRoutes(
     const { site, id, size } = params
       .extend({ size: z.enum(MEDIA_SIZES) })
       .parse(req.params);
-    const live = await media.isPublic(site, id);
+    let live = await media.isPublic(site, id);
+    let restricted = false;
+    if (live) {
+      // Images shown only inside password or link protected pages need the
+      // same grant as the page itself, even by direct URL.
+      const grants = Object.entries(req.cookies).flatMap(([k, v]) => (isGrantCookie(k) && v ? [v] : []));
+      const access = await assetOpen(db, env, site, id, grants);
+      live = access.open;
+      restricted = access.restricted;
+    }
     if (!live) {
-      const u = await account(db, req, env);
-      assert(await media.isOwnedBy(u.id, site, id), 404, "asset_missing");
+      const u = await account(db, req, env).catch(() => null);
+      assert(u && (await media.isOwnedBy(u.id, site, id)), 404, "asset_missing");
     }
     const etag = '"' + id + "-" + size + '"';
-    const cache = live ? "public, max-age=0, must-revalidate" : "private, no-store";
-    if (live && req.headers["if-none-match"] === etag)
+    const cache = live && !restricted ? "public, max-age=0, must-revalidate" : "private, no-store";
+    if (live && !restricted && req.headers["if-none-match"] === etag)
       return reply.header("Cache-Control", cache).header("ETag", etag).code(304).send();
     const bytes = await media.read(site, id, size);
     return reply.header("Cache-Control", cache).header("ETag", etag).type("image/webp").send(bytes);

@@ -6,6 +6,7 @@ export async function upload(
   file: File,
   progress: (n: number) => void,
   replacement?: string,
+  title?: string,
 ) {
   const path = "/sites/" + site + "/uploads";
   const { id, uploadUrl } = await api<{ id: string; uploadUrl: string | null }>(
@@ -32,14 +33,16 @@ export async function upload(
       r.onerror = () => reject(Error("request_failed"));
       r.send(file);
     });
-    await api(path + "/" + id + "/finish", "POST", {
+    const done = await api<{ artId: string; assetId: string }>(path + "/" + id + "/finish", "POST", {
       title:
+        title?.trim().slice(0, 120) ||
         file.name
           .replace(/\.[^.]+$/, "")
           .trim()
           .slice(0, 120) || "Artwork",
     });
     progress(100);
+    return done;
   } catch (err) {
     await api(path + "/" + id, "DELETE").catch(() => {});
     throw err;

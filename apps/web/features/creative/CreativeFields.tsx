@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
-import type { Art, Chapter, Creative, Draft } from "@doodallery/shared";
+import { useEffect, useState } from "react";
+import { describeSchedule, zonedInstant, type Art, type Chapter, type ChapterSchedule, type Creative, type Draft, type ReleaseStatus } from "@doodallery/shared";
+import { api } from "../../shared/lib/client";
 import type { Update } from "../studio/use-draft";
 import { reorder } from "../../shared/lib/reorder";
 import { input, ghostPill } from "../../shared/ui/studio-kit";
@@ -92,14 +93,17 @@ export function CreativeFields({
   update,
   tr,
   chapterLimit,
+  site,
 }: {
   d: Draft;
   page: Draft["pages"][number];
   update: Update;
   tr: Tr;
   chapterLimit: number;
+  site?: string;
 }) {
   const c = page.creative!;
+  const releases = useReleases(site, c.kind === "comic");
   const edit = (change: (c: Creative) => void) =>
     update((x) => change(x.pages.find((p) => p.id === page.id)!.creative!));
   const patch = (v: Partial<Creative>) => edit((c) => Object.assign(c, v));
@@ -244,6 +248,17 @@ export function CreativeFields({
             />
           </label>
           <label>
+            {tr("Type", "Tipo")}
+            <select
+              className={input}
+              value={sale.format ?? "digital"}
+              onChange={(e) => patch({ sale: { ...sale, format: e.target.value as "digital" | "physical" } })}
+            >
+              <option value="digital">{tr("Digital", "Digital")}</option>
+              <option value="physical">{tr("Physical", "Físico")}</option>
+            </select>
+          </label>
+          <label>
             <input
               type="checkbox"
               checked={sale.available}
@@ -349,6 +364,10 @@ export function CreativeFields({
       </details>
       {c.kind === "comic" && (
         <section>
+          <label className="mb-2 block">
+            <input type="checkbox" checked={c.follow !== false} onChange={(e) => patch({ follow: e.target.checked })} />{" "}
+            {tr("Readers can follow this series by email", "Leitores podem seguir esta série por e-mail")}
+          </label>
           <h3>{tr("Chapters", "Capítulos")}</h3>
           {c.chapters.map((h, i) => (
             <details
@@ -393,6 +412,13 @@ export function CreativeFields({
                     "Incluir capítulo na publicação",
                   )}
                 </label>
+                <ScheduleFields
+                  tr={tr}
+                  schedule={h.schedule ?? null}
+                  release={releases?.get(h.id)}
+                  previewHref={"/preview/" + page.slug + "/chapters/" + h.id}
+                  change={(schedule) => chapter(h.id, { schedule })}
+                />
               </div>
               <ArtSequence
                 art={d.artworks}
@@ -453,5 +479,111 @@ export function CreativeFields({
         </section>
       )}
     </div>
+  );
+}
+
+type Release = { chapter: string; status: ReleaseStatus; reason: string | null; releaseAt: string };
+
+/** Release state from the API, refreshed when the studio regains focus. */
+function useReleases(site: string | undefined, comic: boolean) {
+  const [map, setMap] = useState<Map<string, Release> | null>(null);
+  useEffect(() => {
+    if (!site || !comic) return;
+    const load = () =>
+      api<{ releases: Release[] }>("/sites/" + site + "/releases")
+        .then((r) => setMap(new Map(r.releases.map((x) => [x.chapter, x]))))
+        .catch(() => {});
+    void load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, [site, comic]);
+  return map;
+}
+
+const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const zones = () => {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [localZone()];
+  }
+};
+
+/** Scheduled release: date, time and an explicit time zone. */
+function ScheduleFields({
+  tr,
+  schedule,
+  release,
+  previewHref,
+  change,
+}: {
+  tr: Tr;
+  schedule: ChapterSchedule | null;
+  release?: Release;
+  previewHref: string;
+  change: (s: ChapterSchedule | null) => void;
+}) {
+  const [date, time] = schedule ? schedule.local.split("T") : ["", ""];
+  const zone = schedule?.timeZone ?? localZone();
+  const set = (d: string, t: string, z: string) => change(d ? { local: d + "T" + (t || "09:00"), timeZone: z } : null);
+  const future = schedule ? zonedInstant(schedule).getTime() > Date.now() : false;
+  const reasons: Record<string, [string, string]> = {
+    site_unpublished: ["the site is not published", "o site não está publicado"],
+    series_not_published: ["the series is not in the publication yet", "a série ainda não está na publicação"],
+    series_hidden: ["the series is hidden", "a série está oculta"],
+    account_restricted: ["the account is restricted", "a conta está restrita"],
+  };
+  const status =
+    release?.status === "released"
+      ? tr("Released", "Publicado")
+      : release?.status === "blocked"
+        ? tr("Not released: ", "Não publicado: ") + tr(...(reasons[release.reason ?? ""] ?? ["check the series", "verifique a série"]))
+        : release?.status === "canceled"
+          ? tr("Schedule canceled", "Agendamento cancelado")
+          : schedule && future
+            ? tr("Scheduled: stays private until then", "Agendado: fica privado até lá")
+            : null;
+  return (
+    <fieldset className="grid gap-2 rounded-lg border border-ink/10 p-3 sm:col-span-2 sm:grid-cols-3">
+      <legend className="px-1 text-[12px]">{tr("Scheduled release (optional)", "Publicação agendada (opcional)")}</legend>
+      <label>
+        {tr("Date", "Data")}
+        <input className={input} type="date" value={date} onChange={(e) => set(e.target.value, time, zone)} />
+      </label>
+      <label>
+        {tr("Time", "Hora")}
+        <input className={input} type="time" value={time} disabled={!date} onChange={(e) => set(date, e.target.value, zone)} />
+      </label>
+      <label>
+        {tr("Time zone", "Fuso horário")}
+        <select className={input} value={zone} disabled={!date} onChange={(e) => set(date, time, e.target.value)}>
+          {[...new Set([zone, ...zones()])].map((z) => (
+            <option key={z} value={z}>
+              {z}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="flex flex-wrap items-center gap-3 text-[12px] sm:col-span-3">
+        {schedule && <span>{describeSchedule(schedule, document.documentElement.lang || "pt-BR")}</span>}
+        {status && <span className="rounded-full bg-butter/50 px-2 py-0.5">{status}</span>}
+        {schedule && (
+          <button type="button" className="underline underline-offset-2" onClick={() => change(null)}>
+            {tr("Remove schedule", "Remover agendamento")}
+          </button>
+        )}
+        <a className="underline underline-offset-2" href={previewHref} target="_blank" rel="noreferrer">
+          {tr("Preview chapter", "Pré-visualizar capítulo")}
+        </a>
+      </div>
+      {schedule && future && (
+        <p className="text-[11.5px] text-ink/55 sm:col-span-3">
+          {tr(
+            "At this time only this chapter is added to your published site; other draft changes stay private. Followers are emailed once it is public.",
+            "Nesse horário só este capítulo entra no site publicado; outras mudanças do rascunho continuam privadas. Seguidores recebem e-mail quando ele estiver público.",
+          )}
+        </p>
+      )}
+    </fieldset>
   );
 }

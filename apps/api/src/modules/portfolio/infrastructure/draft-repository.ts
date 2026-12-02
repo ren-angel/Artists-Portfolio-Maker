@@ -35,6 +35,8 @@ export async function readDraft(tx: Tx, s: Site): Promise<Draft> {
     social: s.social,
     theme: theme?.config,
     commissions: s.settings?.commissions,
+    shop: s.settings?.shop,
+    club: s.settings?.club,
     pages,
     galleries,
     artworks,
@@ -43,7 +45,7 @@ export async function readDraft(tx: Tx, s: Site): Promise<Draft> {
 // One locked, optimistic draft write. Stable IDs survive slug changes. SQL values remain bound parameters.
 export async function writeDraft(tx: Tx, site: string, d: Draft) {
   await tx.execute(
-    sql`update sites set title=${d.title},description=${d.description},language=${d.language},step=${d.step},social=${JSON.stringify(d.social)}::jsonb,home=${d.home},settings=jsonb_set(settings,'{commissions}',${JSON.stringify(d.commissions)}::jsonb),updated_at=now() where id=${site}`,
+    sql`update sites set title=${d.title},description=${d.description},language=${d.language},step=${d.step},social=${JSON.stringify(d.social)}::jsonb,home=${d.home},settings=settings || jsonb_build_object('commissions',${JSON.stringify(d.commissions)}::jsonb,'shop',${JSON.stringify(d.shop)}::jsonb,'club',${JSON.stringify(d.club)}::jsonb),updated_at=now() where id=${site}`,
   );
   await tx.execute(
     sql`insert into themes values(${site},${JSON.stringify(d.theme)}::jsonb) on conflict(site_id) do update set config=excluded.config`,

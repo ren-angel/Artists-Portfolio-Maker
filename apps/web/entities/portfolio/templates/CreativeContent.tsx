@@ -3,6 +3,7 @@ import { ArtworkComparison } from "./ArtworkComparison";
 import { VideoEmbed } from "./VideoEmbed";
 import { ComicReader } from "./ComicReader";
 import { Img, type Ctx, type Page } from "./kit";
+import { SignupForm } from "./PublicForm";
 
 const pageHref = (ctx: Ctx, p: Page) =>
   ctx.href(p.id === ctx.d.home ? "" : "/" + p.slug);
@@ -17,11 +18,39 @@ function Cards({ ctx, pages }: { ctx: Ctx; pages: Page[] }) {
           <a key={p.id} href={pageHref(ctx, p)}>
             {cover && <Img ctx={ctx} art={cover} />}
             <strong>{p.title}</strong>
+            {p.creative?.sale && <Price ctx={ctx} sale={p.creative.sale} />}
             {p.creative?.description && <p>{p.creative.description}</p>}
           </a>
         );
       })}
     </div>
+  );
+}
+type Sale = NonNullable<NonNullable<Page["creative"]>["sale"]>;
+const money = (ctx: Ctx, sale: Sale) =>
+  new Intl.NumberFormat(ctx.l, { style: "currency", currency: sale.currency }).format(sale.price);
+function Price({ ctx, sale }: { ctx: Ctx; sale: Sale }) {
+  return (
+    <p className="creative-price">
+      {money(ctx, sale)}
+      {" · "}
+      {sale.available ? ctx.tr("Available", "Disponível") : ctx.tr("Unavailable", "Indisponível")}
+    </p>
+  );
+}
+/** Buy links on live pages go through a counting redirect that reads the
+    destination from the published product, never from the URL. */
+const buyHref = (ctx: Ctx, page: Page, checkout: string) => (ctx.formAction ? ctx.href("/go/buy/" + page.id) : checkout);
+/** General storefront button: "Visit my store". */
+function StoreLink({ ctx }: { ctx: Ctx }) {
+  const url = ctx.link(ctx.d.shop.url);
+  if (!url) return null;
+  return (
+    <p className="creative-store">
+      <a href={url} rel="external noreferrer">
+        {ctx.d.shop.label || ctx.tr("Visit my store", "Visitar minha loja")} ↗
+      </a>
+    </p>
   );
 }
 function ArtworkList({
@@ -157,22 +186,25 @@ export function CreativePage({
           )}
           {c.sale && (
             <p>
-              <strong>
-                {new Intl.NumberFormat(ctx.l, {
-                  style: "currency",
-                  currency: c.sale.currency,
-                }).format(c.sale.price)}
-              </strong>
+              <strong>{money(ctx, c.sale)}</strong>
+              {c.sale.format && (
+                <>
+                  {" · "}
+                  {c.sale.format === "physical" ? ctx.tr("Physical", "Físico") : ctx.tr("Digital", "Digital")}
+                </>
+              )}
               {" · "}
               {c.sale.available && c.sale.checkout ? (
-                <a href={c.sale.checkout} rel="external sponsored noreferrer">
-                  {ctx.tr("External checkout", "Compra em site externo")} ↗{" "}
-                  {new URL(c.sale.checkout).hostname}
+                <a href={buyHref(ctx, page, c.sale.checkout)} rel="external sponsored noreferrer">
+                  {ctx.tr("Buy", "Comprar")} ↗ {new URL(c.sale.checkout).hostname}
                 </a>
               ) : (
-                ctx.tr("Unavailable", "Indisponível")
+                <span>{ctx.tr("Unavailable", "Indisponível")}</span>
               )}
             </p>
+          )}
+          {c.kind === "comic" && c.follow !== false && ctx.audience && ctx.formAction && (
+            <SignupForm action={ctx.formAction("follow")} lang={ctx.l} series={page.id} />
           )}
         </div>
       </header>
@@ -217,9 +249,13 @@ export function creativeBlock(b: Block, ctx: Ctx) {
     productCards: "product",
   } as const;
   let body;
-  if (Object.hasOwn(catalogKinds, b.type)) {
+  if (b.type === "productCards" && ctx.d.shop.mode === "external") {
+    // The artist keeps the catalog in their own store: one button only.
+    body = <StoreLink ctx={ctx} />;
+  } else if (Object.hasOwn(catalogKinds, b.type)) {
     const kind = catalogKinds[b.type as keyof typeof catalogKinds];
     body = (
+      <>
       <Cards
         ctx={ctx}
         pages={pages
@@ -229,6 +265,8 @@ export function creativeBlock(b: Block, ctx: Ctx) {
               Number(b.creative?.featured) - Number(a.creative?.featured),
           )}
       />
+      {b.type === "productCards" && <StoreLink ctx={ctx} />}
+      </>
     );
   } else
     switch (b.type) {

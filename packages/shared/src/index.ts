@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { plans, type Features, type PlanId } from "./plans.ts";
-import { creativeSchema, creativeBlockTypes, youtubeVideoId } from "./creative.ts";
+import { creativeSchema, creativeBlockTypes, youtubeVideoId, checkoutUrl } from "./creative.ts";
+import { awaitingRelease } from "./schedule.ts";
 export * from "./creative.ts";
 export * from "./plans.ts";
 export * from "./legal.ts";
+export * from "./schedule.ts";
+export * from "./requests.ts";
+export * from "./audience.ts";
+export * from "./access.ts";
+export * from "./imports.ts";
 
 export const templateNames = [
   "gallery",
@@ -30,6 +36,7 @@ export const blockTypes = [
   "commissionPrices",
   "commissionTerms",
   "contactLinks",
+  "mailClub",
 ] as const;
 /** Sections that require the commissions feature to be published. */
 export const commissionBlocks = new Set<string>([
@@ -50,6 +57,8 @@ export const slug = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const reservedPages = new Set([
   "api",
+  "forms",
+  "s",
   "site",
   "studio",
   "auth",
@@ -97,8 +106,13 @@ export const themeSchema = z.object({
   paperTexture: z.boolean().default(false),
   footerText: z.string().max(200).default(""),
   footerSocial: z.boolean().default(true),
+  /** Paid plans only: hide the "Made with" platform credit. Free plans and
+      lapsed subscriptions always show it, whatever is stored here. */
+  hideBranding: z.boolean().optional(),
 });
 export type Theme = z.infer<typeof themeSchema>;
+/** Whether a portfolio footer shows the platform credit. */
+export const showsPlatformCredit = (theme: Pick<Theme, "hideBranding">) => !theme.hideBranding;
 export const blockSchema = z
   .object({
     version: z.literal(1),
@@ -191,6 +205,30 @@ export const commissionSchema = z.object({
   contacts: z.array(contactSchema).max(10).default([]),
 });
 export type Commissions = z.infer<typeof commissionSchema>;
+/** Storefront: a native catalog of product pages, or only a button to the
+    artist's external store. Payment, shipping and refunds stay external. */
+export const shopSchema = z.object({
+  mode: z.enum(["catalog", "external"]).default("catalog"),
+  url: z.union([checkoutUrl, z.literal("")]).default(""),
+  label: z.string().trim().max(60).default(""),
+});
+export type Shop = z.infer<typeof shopSchema>;
+/** Mail Club: digital mode collects confirmed email signups for newsletters
+    sent from the studio; physical mode presents what members receive and
+    links to the artist's external membership page. */
+export const clubSchema = z
+  .object({
+    mode: z.enum(["off", "digital", "physical"]).default("off"),
+    title: z.string().trim().max(120).default(""),
+    description: z.string().max(2000).default(""),
+    frequency: z.string().trim().max(80).default(""),
+    artId: z.uuid().nullable().default(null),
+    perks: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+    /** Physical clubs: the artist's external membership page. Without it
+        the section only describes the club. */
+    joinUrl: z.union([checkoutUrl, z.literal("")]).default(""),
+  });
+export type Club = z.infer<typeof clubSchema>;
 /** Safe outbound URL for a contact entry; never a script or data URL. */
 export function contactHref(c: Contact) {
   if (c.kind === "email") return "mailto:" + c.value;
@@ -211,6 +249,8 @@ export const draftSchema = z
     galleries: z.array(gallerySchema).max(100),
     artworks: z.array(artSchema).max(plans.studio.limits.artworks),
     commissions: commissionSchema.default(commissionSchema.parse({})),
+    shop: shopSchema.default(shopSchema.parse({})),
+    club: clubSchema.default(clubSchema.parse({})),
   })
   .superRefine((d, ctx) => {
     const issue = (message: string) =>
@@ -271,6 +311,7 @@ export const draftSchema = z
     }
     for (const c of d.commissions.types)
       if ((c.artId && !art.has(c.artId)) || (c.galleryId && !galleries.has(c.galleryId))) issue("invalid_commission_reference");
+    if (d.club.artId && !art.has(d.club.artId)) issue("invalid_club_reference");
   });
 export type Draft = z.infer<typeof draftSchema>;
 export type Block = z.infer<typeof blockSchema>;
@@ -338,6 +379,8 @@ export function initialDraft(
     galleries: [],
     artworks: [],
     commissions: commissionSchema.parse({}),
+    shop: shopSchema.parse({}),
+    club: clubSchema.parse({}),
   };
 }
 /** Plan-gated choices fall back to template defaults when the plan lacks
@@ -356,9 +399,16 @@ export function entitle(draft: Draft, features: Features): Draft {
   }
   if (!features.commissions)
     for (const p of d.pages) p.blocks = p.blocks.filter((b) => !commissionBlocks.has(b.type));
+  if (!features.removeBranding) delete t.hideBranding;
+  if (!features.mailClub) {
+    d.club.mode = "off";
+    for (const p of d.pages) p.blocks = p.blocks.filter((b) => b.type !== "mailClub");
+  }
   return d;
 }
-export function publishable(draft: Draft, plan: PlanId = "free"): Draft {
+/** The filtered snapshot a publication stores. `at` decides which scheduled
+    chapters are due: a chapter scheduled after `at` stays private. */
+export function publishable(draft: Draft, plan: PlanId = "free", at: Date = new Date()): Draft {
   draft = entitle(draft, plans[plan].features);
   const galleries = draft.galleries.filter((g) => g.visible);
   const allowed = new Set(galleries.map((g) => g.id));
@@ -371,7 +421,7 @@ export function publishable(draft: Draft, plan: PlanId = "free"): Draft {
     const c = p.creative;
     if (!c) continue;
     if (c.sale && !c.sale.available) c.sale.checkout = "";
-    c.chapters = c.chapters.filter((h) => h.visible);
+    c.chapters = c.chapters.filter((h) => h.visible && !awaitingRelease(h, at));
     c.related = c.related.filter((id) => pageIds.has(id));
     for (const item of [c, ...c.chapters]) {
       if (item.cover) used.add(item.cover);
@@ -394,6 +444,7 @@ export function publishable(draft: Draft, plan: PlanId = "free"): Draft {
         if (b.type === "featured") for (const art of draft.artworks) if (art.featured) used.add(art.id);
         if (b.type === "commissionPrices")
           for (const c of draft.commissions.types) if (c.artId && c.visible) used.add(c.artId);
+        if (b.type === "mailClub" && draft.club.mode !== "off" && draft.club.artId) used.add(draft.club.artId);
         return b;
       }),
   }));
@@ -402,6 +453,7 @@ export function publishable(draft: Draft, plan: PlanId = "free"): Draft {
     pages,
     galleries,
     artworks: draft.artworks.filter((a) => used.has(a.id)),
+    club: { ...draft.club, artId: draft.club.artId && used.has(draft.club.artId) ? draft.club.artId : null },
     commissions: {
       ...draft.commissions,
       types: draft.commissions.types.filter(c => c.visible).map((c) => ({ ...c, galleryId: c.galleryId && allowed.has(c.galleryId) ? c.galleryId : null, artId: c.artId && used.has(c.artId) ? c.artId : null })),
@@ -435,6 +487,15 @@ export function cleanPageReferences(d: Draft) {
       if (b.pageId && !pages.has(b.pageId)) delete b.pageId;
     }
   }
+  for (const g of d.galleries) {
+    g.artIds = g.artIds.filter((id) => arts.has(id));
+    if (g.cover && !arts.has(g.cover)) g.cover = null;
+  }
+  for (const c of d.commissions.types) {
+    if (c.artId && !arts.has(c.artId)) c.artId = null;
+    if (c.galleryId && !galleries.has(c.galleryId)) c.galleryId = null;
+  }
+  if (d.club.artId && !arts.has(d.club.artId)) d.club.artId = null;
 }
 export function removeGallery(draft: Draft, id: string) {
   draft.galleries = draft.galleries.filter(g => g.id !== id);

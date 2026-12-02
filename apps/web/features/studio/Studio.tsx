@@ -23,6 +23,11 @@ import { Billing } from "../billing/Billing";
 import { Domains } from "../domains/Domains";
 import { Analytics } from "../analytics/Analytics";
 import { Commissions } from "../commissions/Commissions";
+import { Requests } from "../commissions/Requests";
+import { Audience } from "../audience/Audience";
+import { Sharing } from "../sharing/Sharing";
+import { Migration } from "../migration/Migration";
+import { ShopSettings } from "../creative/ShopSettings";
 import { planName } from "../billing/PlanCards";
 import { Sparkle } from "../../shared/ui/bits";
 
@@ -37,10 +42,14 @@ const TITLES: Record<Tab, Parameters<typeof t>[1]> = {
   library: "library",
   theme: "theme",
   commissions: "commissions",
+  requests: "requestsNav",
   comics: "comicsNav",
   characters: "charactersNav",
   projects: "projectsNav",
   shop: "shopNav",
+  audience: "audienceNav",
+  sharing: "sharingNav",
+  migration: "migrationNav",
   analytics: "analytics",
   domains: "domains",
   billing: "billing",
@@ -278,6 +287,7 @@ function Workspace({
       {tab === "galleries" && (
         <Galleries d={d} update={update} l={l} site={data.id} publicBase={data.published ? publicHref : null} onSave={save} />
       )}
+      {tab === "shop" && <ShopSettings d={d} update={update} l={l} />}
       {(tab === "pages" || Object.hasOwn(CREATIVE_TABS, tab)) && (
         <Pages
           key={tab}
@@ -309,6 +319,16 @@ function Workspace({
             setStartPage(id);
           }}
         />
+      )}
+      {tab === "requests" && (
+        <Requests l={l} site={data.id} entitled={ent.features.commissions} onUpgrade={() => go("billing")} onSettings={() => go("commissions")} />
+      )}
+      {tab === "audience" && (
+        <Audience d={d} update={update} l={l} site={data.id} entitled={ent.features.mailClub} onUpgrade={() => go("billing")} onSave={save} />
+      )}
+      {tab === "sharing" && <Sharing d={d} l={l} site={data.id} onUpgrade={() => go("billing")} />}
+      {tab === "migration" && (
+        <Migration l={l} site={data.id} flush={flush} reload={reload} onOpen={(kind) => go(kind === "gallery" ? "galleries" : "projects")} />
       )}
       {tab === "analytics" && <Analytics l={l} site={data.id} onUpgrade={() => go("billing")} />}
       {tab === "domains" && <Domains l={l} site={data.id} handle={data.handle} address={address} publicHref={publicHref} published={Boolean(data.published)} onUpgrade={() => go("billing")} />}

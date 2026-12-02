@@ -7,8 +7,10 @@ import { Fault, assert } from "./errors.ts";
 /* Cross-cutting HTTP policy shared by every module: response headers, the
    browser origin check for mutations and stable error codes. */
 
-/** Paths that authenticate with their own secret instead of the browser origin. */
-const SELF_AUTHENTICATED = ["/billing/webhooks/", "/internal/"];
+/** Paths that authenticate with their own secret instead of the browser
+    origin. One-click unsubscribe (RFC 8058) is posted by mail providers and
+    carries the membership token in its path. */
+const SELF_AUTHENTICATED = ["/billing/webhooks/", "/internal/", "/audience/one-click/"];
 
 export function registerHttpPolicy(app: FastifyInstance, env: Config) {
   app.addHook("onRequest", async (req, reply) => {

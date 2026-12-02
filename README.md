@@ -49,6 +49,8 @@ For MinIO, set a development-only `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, t
 | `MAX_SITES`, `MAX_PAGES`, `MAX_ARTWORKS`, `MAX_STORAGE_BYTES`, `MAX_UPLOAD_BYTES` | Server-enforced quotas. Five additional pages plus the home page, 50 works and 200 MiB by default. |
 | `POSTGRES_PASSWORD`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | Optional local Compose services |
 | `NODE_ENV` | Set production for deployed services. Production requires HTTPS, S3 storage and transactional mail. |
+| `AUDIENCE_EMAIL` | Series follows, Mail Club and chapter notices. Off in production and on elsewhere by default. |
+| `SCHEDULER_INTERVAL_SECONDS` | In-process tick that releases scheduled chapters and sends queued mail (default 60; 0 = use `pnpm jobs` from a scheduler) |
 
 ## Verification
 
@@ -80,6 +82,7 @@ Free, Artist and Studio plans are defined in `packages/shared/src/plans.ts`. Loc
 - [Visual implementation guide](docs/VISUAL-GUIDE.md)
 - [Deployment and maintenance](docs/DEPLOYMENT.md)
 - [Billing, plans and entitlements](docs/BILLING.md)
+- [Creator tools](docs/CREATOR-TOOLS.md): requests, follows, Mail Club, shop, migration, client access
 - [Implementation checkpoint and Phase 2 handoff](docs/CHECKPOINT.md)
 - [Recovery and verified commands](docs/RECOVERY-STATUS.md)
 - [Phase 2 audit](docs/PHASE2-AUDIT.md) and [full-page design comparisons](docs/DESIGN-COMPLETENESS-AUDIT.md)
@@ -89,3 +92,7 @@ Free, Artist and Studio plans are defined in `packages/shared/src/plans.ts`. Loc
 Open **Studio → Create → Comics, Characters, Projects or Shop** (or **Pages**) to create a comic series, character, project or digital listing. Select which pages and chapters to include, then publish. The visual editor's **Pages** panel provides history and reusable sections. Under **Settings → Privacy & discovery**, artists can list a published portfolio with its category and tags.
 
 Set `CREATIVE_TOOLS=on` to enable new specialist page and section authoring in production after applying migrations. External checkout uses the artist's own store. The Phase 3 guide covers chapter limits, private downloads, provider status and rollout. [Phase 3 guide](docs/PHASE3.md)
+
+## Creator tools
+
+Commission requests with a studio inbox, series follows with scheduled chapters, an optional Mail Club, a shop with external checkout, folder/ZIP import, content export and password or private-link client access. Migrations 0011-0014 add their tables; `pnpm jobs` (or the in-process ticker) releases chapters and delivers queued mail. Flags, jobs, plan limits and known limits: [Creator tools guide](docs/CREATOR-TOOLS.md)

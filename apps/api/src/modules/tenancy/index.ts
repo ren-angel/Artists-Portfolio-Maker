@@ -18,7 +18,7 @@ export type Site = {
   social: string[];
   published_id: string | null;
   owner_id: string;
-  settings: { commissions?: unknown };
+  settings: { commissions?: unknown; shop?: unknown; club?: unknown };
 };
 
 /** Locks the site for update when it belongs to `user`; otherwise 404. */

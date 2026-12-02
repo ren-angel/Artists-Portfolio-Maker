@@ -18,6 +18,11 @@ The code is organized by product capability (bounded context), not by file type.
 | Analytics | `analytics` | `features/analytics` | Cookie-free daily aggregates and reports |
 | Artist Discovery | `discovery` | `features/discovery`, `features/marketing` (Explore) | Directory opt-in, artwork discovery, visibility and indexing preferences |
 | Administration | `administration` | `features/admin` | Operator console and audit log |
+| Commission Requests | `commissions` | `features/commissions/Requests.tsx`, `entities/portfolio/templates/PublicForm.tsx` | Public request form intake (open/waitlist/closed), spam limits, monthly quota, studio inbox and status transitions |
+| Audience | `audience` | `features/audience`, `app/subscriptions` | Series follows and the Mail Club: double opt-in, unsubscribe and one-click unsubscribe, test sends, newsletters, chapter notices |
+| Notifications | `notifications` | - | Transactional outbox (`mail_outbox`): idempotent enqueue by dedupe key, claimed delivery with retry and backoff |
+| Client Access | `access` | `features/sharing`, `entities/portfolio/LockScreen.tsx` | Password protection and revocable private links for pages and galleries, sealed grants, the same check for their images |
+| Migration | `migration` | `features/migration` | Folder/ZIP import planning (quotas, formats, safe paths), staged imports and cleanup, content export as ZIP |
 
 Comics, characters, projects and products are not separate contexts: they are specialist **page kinds** inside Portfolio, so they share the draft, revision and publication workflow. The studio exposes them as separate sections (Create → Comics, Characters, Projects, Shop) that filter Pages by kind.
 
@@ -36,9 +41,13 @@ platform ─╳→ modules
 Module dependencies (no cycles; checked by the architecture test):
 
 ```
-identity, tenancy, entitlements      ← no module dependencies
-media        → tenancy, entitlements, identity
-portfolio    → tenancy, entitlements, media, identity
+identity, tenancy, entitlements, notifications ← no module dependencies
+access       → tenancy, entitlements, identity
+media        → tenancy, entitlements, identity, access
+audience     → tenancy, entitlements, identity, notifications, access
+commissions  → tenancy, entitlements, identity, notifications
+portfolio    → tenancy, entitlements, media, identity, access, audience
+migration    → tenancy, entitlements, identity, media, portfolio
 products     → tenancy, entitlements, media, identity
 domains      → tenancy, entitlements, identity
 analytics    → tenancy, entitlements, identity

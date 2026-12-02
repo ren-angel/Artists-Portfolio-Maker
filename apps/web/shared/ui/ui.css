@@ -5,6 +5,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @source "./*.tsx";
 @source "../../entities/portfolio/Portfolio.tsx";
+@source "../../entities/portfolio/LockScreen.tsx";
 @source "../../entities/portfolio/templates";
 @source "../../features/studio";
 @source "../../features/editor";
@@ -13,6 +14,10 @@
 @source "../../features/library";
 @source "../../features/theme";
 @source "../../features/commissions";
+@source "../../features/audience";
+@source "../../features/sharing";
+@source "../../features/migration";
+@source "../../app/subscriptions";
 @source "../../features/analytics";
 @source "../../features/domains";
 @source "../../features/billing";

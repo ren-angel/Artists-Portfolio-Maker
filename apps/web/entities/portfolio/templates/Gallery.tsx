@@ -119,9 +119,11 @@ function Footer({ ctx }: { ctx: Ctx }) {
             © {ctx.year} {ctx.d.title}
           </span>
           {ctx.d.theme.footerText && <span>{ctx.d.theme.footerText}</span>}
-          <span>
+          {ctx.credit && (
+            <span>
             {ctx.tr("Made with", "Feito com")} {ctx.brand}
           </span>
+          )}
         </div>
       </W>
     </footer>

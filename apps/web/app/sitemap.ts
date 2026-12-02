@@ -5,7 +5,8 @@ export default async function sitemap() {
   const handle = (await headers()).get("x-portfolio-host");
   if (!handle)
     return ["", "/explore", "/templates", "/features", "/pricing"].map(path => ({ url: (process.env.APP_ORIGIN || "http://localhost:3000") + path }));
-  const { draft, indexable } = await published(handle);
+  // Read as an anonymous visitor: protected pages and galleries never appear.
+  const { draft, indexable } = await published(handle, "index", "", true);
   if (!indexable) return [];
   const base = publicOrigin(handle);
   return [

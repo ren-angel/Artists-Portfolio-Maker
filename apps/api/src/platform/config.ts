@@ -11,6 +11,7 @@ export function config(source = process.env) {
       DATABASE_URL: z.string().url(),
       APP_ORIGIN: z.string().url(),
       PLATFORM_DOMAIN: z.string().regex(/^[a-z0-9.-]+$/),
+      PLATFORM_NAME: z.string().trim().min(1).max(60).default("Doodallery"),
       PORT: n(4000),
       HOST: z.string().default("127.0.0.1"),
       // Comma-separated addresses or CIDRs of trusted reverse proxies (for
@@ -28,6 +29,13 @@ export function config(source = process.env) {
       MAIL_FROM: z.string().optional(),
       RESEND_API_KEY: z.string().optional(),
       CREATIVE_TOOLS: z.enum(["on","off"]).default(source.NODE_ENV === "production" ? "off" : "on"),
+      // Series follows, Mail Club signups, newsletters and chapter notices
+      // email the public. Defaults on in development and off in production
+      // until a verified sender is configured.
+      AUDIENCE_EMAIL: z.enum(["on", "off"]).default(source.NODE_ENV === "production" ? "off" : "on"),
+      // In-process ticker for scheduled chapters and the mail outbox. 0
+      // disables it (then run `pnpm jobs` every minute from a scheduler).
+      SCHEDULER_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(60),
       CHAPTERS_PER_PLAN_PAGE: n(2),
       MAX_SITES: n(defaults.sites),
       MAX_PAGES: n(defaults.pages),

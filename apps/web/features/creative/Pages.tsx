@@ -261,7 +261,7 @@ export function Pages({
                 </div>
               </div>
               {editing === page.id && page.creative?.kind==="product" && <ProductFile entitled={privateDownloads} site={site} page={page.id} flush={flush} l={l}/>}
-              {editing === page.id && page.creative && <CreativeFields d={d} page={page} update={update} tr={tr} chapterLimit={chapterLimit}/>}
+              {editing === page.id && page.creative && <CreativeFields d={d} page={page} update={update} tr={tr} chapterLimit={chapterLimit} site={site}/>}
               {editing === page.id && (
                 <div className="u-pop grid gap-3 border-t border-dashed border-ink/10 bg-paper/50 px-4 py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
                   <label className="block">

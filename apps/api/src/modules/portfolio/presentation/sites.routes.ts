@@ -9,6 +9,7 @@ import { account } from "../../identity/index.ts";
 import { entitlement } from "../../entitlements/index.ts";
 import { draftService } from "../application/drafts.ts";
 import { publicationService } from "../application/publication.ts";
+import { listReleases } from "../application/releases.ts";
 
 export function siteRoutes(app: FastifyInstance, db: Database, env: Config) {
   const drafts = draftService(db, env);
@@ -58,7 +59,17 @@ export function siteRoutes(app: FastifyInstance, db: Database, env: Config) {
         series: z.string().max(50).optional(),
       })
       .parse(req.query);
-    return publication.readPublic(h, view);
+    // Signed access grants for protected pages, forwarded by the web server
+    // from the visitor's cookies. Responses with grants are never cached.
+    const grants = String(req.headers["x-access-grants"] ?? "")
+      .split(",")
+      .map((g) => g.trim())
+      .filter((g) => g.length > 0 && g.length < 600);
+    return publication.readPublic(h, view, grants);
+  });
+  app.get("/sites/:site/releases", async (req) => {
+    const u = await account(db, req, env);
+    return { releases: await listReleases(db, u.id, siteId(req)) };
   });
   app.post(
     "/reports",
