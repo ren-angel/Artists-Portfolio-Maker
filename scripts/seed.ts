@@ -2,7 +2,6 @@ import { createApp } from "../apps/api/src/app.ts";
 import { config } from "../apps/api/src/platform/config.ts";
 import { connect, sql, first } from "@doodallery/db";
 import { readFile } from "node:fs/promises";
-import sharp from "sharp";
 import { templateNames, type Draft } from "@doodallery/shared";
 const env = config();
 if (env.NODE_ENV === "production") throw Error("Seed is development-only");
@@ -44,13 +43,11 @@ try {
       language: "en",
     });
     const base = "/sites/" + s.id;
-    const image = await sharp(
-      await readFile(
-        new URL("../apps/web/public/placeholders/art-en.svg", import.meta.url),
-      ),
-    )
-      .webp()
-      .toBuffer();
+    // The API blocks every non-JPEG/PNG/WebP decoder at import, so the seed
+    // uploads the pre-rendered WebP of the placeholder instead of the SVG.
+    const image = await readFile(
+      new URL("../tests/fixtures/placeholder.webp", import.meta.url),
+    );
     const up = await post(base + "/uploads", { bytes: image.length });
     const uploadUrl = base + "/uploads/" + up.id;
     const put = await app.inject({

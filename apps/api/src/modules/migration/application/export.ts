@@ -4,7 +4,7 @@ import { EXPORT_FORMAT, type ContentExportArtwork, type Draft } from "@doodaller
 import { owned } from "../../tenancy/index.ts";
 import { objectKey, type Storage } from "../../media/index.ts";
 import { readDraft } from "../../portfolio/index.ts";
-import { ZipWriter } from "../domain/zip.ts";
+import { ZipWriter } from "../../../platform/zip.ts";
 
 /* Content export: a ZIP with content.json (pages, galleries, projects,
    commissions, shop and Mail Club settings, artwork metadata) and the

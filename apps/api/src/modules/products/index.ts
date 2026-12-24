@@ -1,4 +1,6 @@
 /* Digital Products: seller-hosted checkout links on product pages and
-   private wallpaper files delivered through expiring, artist-issued grants.
-   SaaS billing credentials are never used for artist sales. */
+   private wallpaper files delivered through expiring grants. SaaS billing
+   credentials are never used for artist sales. Other contexts issue grants
+   through the application functions exported here. */
 export { productRoutes } from "./presentation/products.routes.ts";
+export { issueManualGrant, liveProduct, resolveDownload, type GrantedFile } from "./application/grants.ts";

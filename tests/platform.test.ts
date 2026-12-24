@@ -356,11 +356,11 @@ test("creative pages round-trip, publish privately selected art, restore drafts 
     });
     const publicDraft = async () => (await h.request("GET", "/public/" + a.handle)).json().draft as Draft;
     const live = await publicDraft();
-    assert.deepEqual(live.pages.find((p) => p.id === series.id)?.creative?.chapters, [chapter]);
+    assert.deepEqual(live.pages.find((p) => p.id === series.id)?.creative?.chapters, [{ ...chapter, schedule: null }]);
     assert.deepEqual(live.pages.find((p) => p.id === character.id)?.creative?.related, [project.id]);
     assert(!live.pages.some((p) => p.id === secret.id));
     assert.deepEqual(live.artworks.map((a) => a.id).sort(), ids.slice(0, 2).sort());
-    assert.equal((await h.request("GET", "/media/" + a.site + "/" + ids[2] + "/master")).statusCode, 401);
+    assert.equal((await h.request("GET", "/media/" + a.site + "/" + ids[2] + "/master")).statusCode, 404);
     const draft = (await h.request("GET", path, undefined, a.cookie)).json();
     const section = await h.request(
       "POST",
@@ -458,7 +458,7 @@ test("external product checkout and expiring seller-authorized downloads have in
     });
     const next = await grant();
     const asset = (await h.db.execute(sql`select id from product_assets where site_id=${a.site}`)).rows[0];
-    assert.equal((await h.request("GET", "/media/" + a.site + "/" + asset.id + "/master")).statusCode, 401);
+    assert.equal((await h.request("GET", "/media/" + a.site + "/" + asset.id + "/master")).statusCode, 404);
     await h.publish(a, (d) => {
       d.pages.find((p) => p.id === product.id)!.creative!.visible = false;
     });

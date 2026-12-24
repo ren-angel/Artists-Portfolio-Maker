@@ -7,16 +7,10 @@ import { assert } from "../../../platform/errors.ts";
 import { owned } from "../../tenancy/index.ts";
 import { entitlement } from "../../entitlements/index.ts";
 import { assertFitsStorage, optimize, usage, type Storage } from "../../media/index.ts";
-import { token, digest } from "../../../platform/crypto.ts";
+import { token } from "../../../platform/crypto.ts";
+import { issueManualGrant, resolveDownload } from "../application/grants.ts";
 
 const ids = z.object({ site: z.uuid(), page: z.uuid() });
-const liveProduct = (site: unknown, page: unknown) => sql`exists (
-  select from sites s join users u on u.id=s.owner_id
-  join revisions r on (r.site_id,r.id)=(s.id,s.published_id),
-  lateral jsonb_array_elements(r.snapshot->'pages') p
-  where s.id=${site} and u.restricted_at is null and p->>'id'=${page}::text
-    and p->'creative'->>'kind'='product' and p->'creative'->'sale'->>'available'='true'
-)`;
 export function productRoutes(
   app: FastifyInstance,
   db: Database,
@@ -123,15 +117,7 @@ export function productRoutes(
         403,
         "plan_required",
       );
-      assert(
-        await first(
-          tx,
-          sql`update product_assets set grant_digest=${digest(value)},grant_expires=now()+interval '5 minutes'
-        where site_id=${site} and page_id=${page} and ${liveProduct(site, page)} returning id`,
-        ),
-        409,
-        "publish_product_first",
-      );
+      await issueManualGrant(tx, site, page, value);
       return { url: env.APP_ORIGIN + "/api/downloads/" + value };
     });
   });
@@ -139,17 +125,7 @@ export function productRoutes(
     const value = z
       .object({ token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) })
       .parse(req.params).token;
-    const f = await first<{
-      site_id: string;
-      id: string;
-      name: string;
-      bytes: number;
-    }>(
-      db,
-      sql`select site_id,id,name,bytes from product_assets a
-      where grant_digest=${digest(value)} and grant_expires>now() and ${liveProduct(sql`a.site_id`, sql`a.page_id`)}`,
-    );
-    assert(f, 404, "not_found");
+    const f = await resolveDownload(db, value);
     const data = await store.get("products/" + f.site_id + "/" + f.id, f.bytes);
     return reply
       .header("Cache-Control", "private, no-store")

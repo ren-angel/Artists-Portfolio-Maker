@@ -247,7 +247,8 @@ test("real API stores an isolated draft, verifies an upload, atomically publishe
       a,
     );
     assert.equal((await request("GET", "/public/" + handle)).statusCode, 404);
-    assert.equal((await request("GET", media)).statusCode, 401);
+    // Anonymous requests for unpublished media are indistinguishable from missing ones.
+    assert.equal((await request("GET", media)).statusCode, 404);
     assert.deepEqual(await discovery(), []);
     await request("POST", "/auth/forgot", { email });
     const reset = await mailToken("reset");

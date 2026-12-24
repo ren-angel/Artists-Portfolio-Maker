@@ -1,8 +1,9 @@
 import { crc32 } from "node:zlib";
 
-/* Minimal streaming ZIP writer for content exports. Entries are stored
-   (images are already compressed), names are UTF-8, and ZIP64 records are
-   added only when the archive passes the classic 4 GiB / 65535 entry limits. */
+/* Minimal streaming ZIP writer shared by content exports and spreadsheet
+   exports. Entries are stored (images are already compressed), names are
+   UTF-8, and ZIP64 records are added only when the archive passes the
+   classic 4 GiB / 65535 entry limits. */
 
 const MAX32 = 0xffffffff;
 const MAX16 = 0xffff;
