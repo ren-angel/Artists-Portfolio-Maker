@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+.local
+.env
+.env.*
+!.env.example
+.git
+Design
+test-results
+playwright-report

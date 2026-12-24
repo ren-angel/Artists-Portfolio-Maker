@@ -83,7 +83,9 @@ test("a visitor requests a commission from a card on a phone and the artist mana
   await a.publish((d) => void (d.commissions.status = "closed"));
   await v.goto("/site/" + a.handle);
   await expect(v.getByText("Commissions closed").first()).toBeVisible();
-  await expect(v.locator("form#request fieldset")).toBeDisabled();
+  // Playwright treats only form controls as disabled, not the fieldset itself.
+  await expect(v.locator("form#request fieldset")).toHaveAttribute("disabled", "");
+  await expect(v.locator("form#request").getByRole("textbox", { name: "Name" })).toBeDisabled();
   await expect(v.getByRole("link", { name: /Email/ }).first()).toBeVisible();
   await v.context().close();
 });
@@ -137,7 +139,8 @@ test("a phone reader follows a series, confirms by email and can leave the Mail 
   await page.getByRole("button", { name: "Preview" }).click();
   await expect(page.getByTestId("newsletter-preview")).toContainText("Leave the Mail Club");
   await page.getByRole("button", { name: "Send test to me" }).click();
-  await expect(page.getByRole("status")).toContainText("Test sent only to " + a.email);
+  // The studio save indicator is also a status region; match the notice itself.
+  await expect(page.getByRole("status").filter({ hasText: "Test sent only to" })).toContainText("Test sent only to " + a.email);
   expect((await letters()).filter((m) => m.purpose === "club_newsletter" && m.email === reader)).toHaveLength(0);
   await v.context().close();
 });
@@ -167,10 +170,11 @@ test("a protected page asks for its password on a phone and its images need the 
   await v.goto("/site/" + a.handle + "/proofs");
   await expect(v.getByRole("heading", { name: "Client proofs" })).toBeVisible();
   await v.getByLabel("Password").fill("not-the-password");
-  await v.getByRole("button", { name: "Open" }).click();
-  await expect(v.getByRole("alert")).toContainText("didn't work");
+  await v.getByRole("button", { name: "Open", exact: true }).click();
+  // Next.js adds its own route announcer with role=alert.
+  await expect(v.getByRole("alert").filter({ hasText: "didn't work" })).toBeVisible();
   await v.getByLabel("Password").fill("client-secret-1");
-  await v.getByRole("button", { name: "Open" }).click();
+  await v.getByRole("button", { name: "Open", exact: true }).click();
   await expect(v.locator("img").first()).toBeVisible();
   expect((await v.request.get(image)).status()).toBe(200);
   // Protected pages are not indexed.

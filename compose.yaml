@@ -1,3 +1,39 @@
+# Local development stack: `docker compose up` starts PostgreSQL, applies
+# migrations, then runs the API (port 4000) and the web app (port 3000).
+# `docker compose up -d postgres` still starts only the database.
+# Reads POSTGRES_PASSWORD (URL-safe characters) and POSTGRES_PORT from .env.
+
+x-app: &app
+  build: .
+  image: doodallery-dev
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    # Inside the network the database is `postgres:5432`, whatever .env says
+    # for host-side commands.
+    DATABASE_URL: postgresql://doodallery:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/doodallery
+    DIRECT_DATABASE_URL: postgresql://doodallery:${POSTGRES_PASSWORD}@postgres:5432/doodallery
+    TEST_DATABASE_URL: postgresql://doodallery:${POSTGRES_PASSWORD}@postgres:5432/doodallery_test
+    API_INTERNAL_ORIGIN: http://api:4000
+    HOST: 0.0.0.0
+    PORT: "4000"
+    LOCAL_DATA_DIR: /data
+    # Bind-mounted Windows/macOS folders do not deliver file events, so the
+    # web dev server polls for changes.
+    WATCHPACK_POLLING: "true"
+  volumes:
+    - .:/app
+    # Keep the image's Linux dependencies and build cache instead of the host's.
+    - /app/node_modules
+    - /app/apps/api/node_modules
+    - /app/apps/web/node_modules
+    - /app/apps/web/.next
+    - /app/packages/db/node_modules
+    - /app/packages/shared/node_modules
+    # Uploads and file mail, readable from the host for browser tests.
+    - ./.local/compose-data:/data
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -7,7 +43,43 @@ services:
       POSTGRES_USER: doodallery
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/compose/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doodallery -d doodallery"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: ["sh", "-c", "pnpm migrate && pnpm db:test:migrate"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["pnpm", "--filter", "@doodallery/api", "dev"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  web:
+    <<: *app
+    command: ["pnpm", "--filter", "@doodallery/web", "dev"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
   minio:
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     profiles: [storage]
@@ -17,6 +89,7 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
     ports: ["127.0.0.1:9000:9000","127.0.0.1:9001:9001"]
     volumes: [objects:/data]
+
 volumes:
   pgdata:
   objects:

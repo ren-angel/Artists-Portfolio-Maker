@@ -16,6 +16,23 @@ pnpm migrate
 pnpm dev
 ```
 
+### Full stack with Docker Compose
+
+`docker compose up -d --wait` builds the development image and starts four services:
+- PostgreSQL;
+- a one-off `migrate` job that also migrates `doodallery_test`;
+- the API on port 4000;
+- the web app on port 3000.
+
+Compose only needs `POSTGRES_PASSWORD` (URL-safe characters) and optionally `POSTGRES_PORT` from `.env`. Inside the network the services use `postgres:5432` regardless of the URLs in `.env`. Host-side commands such as `pnpm test`, `pnpm test:sql` or `pnpm e2e` keep using the URLs in `.env`, so point those at `localhost:${POSTGRES_PORT}`.
+
+- **Files:** uploads and file mail go to `.local/compose-data`. When you run browser tests from the host against Compose, set `LOCAL_DATA_DIR` to that folder.
+- **Run tests inside the container:** `docker compose exec api pnpm test` (or `pnpm test:sql`).
+- **After dependency changes:** run `docker compose build` and then `docker compose up -d --wait --renew-anon-volumes`, so the containers get the new `node_modules`.
+- **File watching:** the web server polls for changes. The API's `--watch` may not see edits made on a Windows or macOS host folder; run `docker compose restart api` after API changes.
+- **Docker inside WSL without Docker Desktop:** WSL shuts its VM down when no WSL session is open, and that takes the stack with it. Keep a WSL terminal open while you work, or set `vmIdleTimeout` in `%UserProfile%\.wslconfig`.
+- **Ports:** stop any other PostgreSQL that uses the same host port first.
+
 Open [the local application](http://localhost:3000). Register, choose an address and portfolio title, and follow setup. The local mail adapter writes private JSON files inside `LOCAL_DATA_DIR/mail/`. Open the verification link from the message for your address and press the confirmation button. Use the same host for registration, verification and editing. The API listens on port 4000 and the web server proxies same-origin requests under `/api`.
 
 ### Try the artist workflow
