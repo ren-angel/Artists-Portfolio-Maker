@@ -110,3 +110,132 @@ BEGIN
    OR EXISTS(SELECT FROM imports WHERE site_id=s) THEN RAISE EXCEPTION 'creator data outlived the account'; END IF;
 END $$;
 ROLLBACK;
+
+-- Business planner and in-app notices (0015, 0016): tenant-safe photos that
+-- survive a draft save, date and money checks, audit cascade, idempotent
+-- notices and tenant deletion.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+ s uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+ home uuid := gen_random_uuid(); other_home uuid := gen_random_uuid();
+ asset uuid := gen_random_uuid(); other_asset uuid := gen_random_uuid();
+ art uuid := gen_random_uuid(); other_art uuid := gen_random_uuid();
+ ev uuid;
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture'),(v,v||'@example.test','B','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'p-'||s,'Planner',home),(other,v,'p-'||other,'Other',other_home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]'),(other,other_home,'Home','home',1,true,'[]');
+ IF (SELECT time_zone FROM sites WHERE id=s)<>'America/Sao_Paulo' OR (SELECT time_zone_set_at FROM sites WHERE id=s) IS NOT NULL THEN
+   RAISE EXCEPTION 'time zone default';
+ END IF;
+ INSERT INTO assets(site_id,id,bytes,width,height,source_bytes,source_width,source_height)
+   VALUES(s,asset,1024,16,16,1200,16,16),(other,other_asset,1024,16,16,1200,16,16);
+ INSERT INTO artworks VALUES(s,art,asset,'Booth','','',false,1),(other,other_art,other_asset,'Theirs','','',false,1);
+ INSERT INTO planner_events(site_id,name,starts_on,ends_on,booth_price) VALUES(s,'Fair','2026-05-01','2026-05-03',15000) RETURNING id INTO ev;
+ IF (SELECT status FROM planner_events WHERE site_id=s AND id=ev)<>'interest' OR (SELECT version FROM planner_events WHERE site_id=s AND id=ev)<>1 THEN
+   RAISE EXCEPTION 'event defaults';
+ END IF;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,starts_on,ends_on) VALUES(s,'Backwards','2026-05-03','2026-05-01');
+   RAISE EXCEPTION 'end before start accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,ends_on) VALUES(s,'No start','2026-05-01');
+   RAISE EXCEPTION 'end without start accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,booth_price) VALUES(s,'Negative',-1);
+   RAISE EXCEPTION 'negative money accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,status) VALUES(s,'Odd','maybe');
+   RAISE EXCEPTION 'unknown status accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ -- Hours (0017): need a date and a start hour; one-day events end after they start.
+ INSERT INTO planner_events(site_id,name,status,starts_on,start_time,end_time,booth_size)
+   VALUES(s,'Skipped','skipped','2026-06-14','10:00','18:00','1,40x0,6');
+ INSERT INTO planner_events(site_id,name,starts_on,ends_on,start_time,end_time) VALUES(s,'Night','2026-06-14','2026-06-15','20:00','02:00');
+ BEGIN
+   INSERT INTO planner_events(site_id,name,start_time) VALUES(s,'Hour without day','10:00');
+   RAISE EXCEPTION 'hour without date accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,starts_on,end_time) VALUES(s,'End only','2026-06-14','18:00');
+   RAISE EXCEPTION 'end hour without start hour accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,starts_on,start_time,end_time) VALUES(s,'Backwards hours','2026-06-14','18:00','10:00');
+   RAISE EXCEPTION 'one-day end hour before start accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_events(site_id,name,booth_size) VALUES(s,'Huge',repeat('x',61));
+   RAISE EXCEPTION 'long booth size accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ -- Photos come only from the event's own library.
+ BEGIN
+   INSERT INTO planner_event_photos VALUES(s,ev,other_art,0);
+   RAISE EXCEPTION 'cross-site photo accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO planner_event_photos VALUES(other,ev,other_art,0);
+   RAISE EXCEPTION 'photo for another tenant''s event accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ INSERT INTO planner_event_photos VALUES(s,ev,art,0);
+ -- A draft save deletes and re-inserts every artwork row: the photo stays.
+ DELETE FROM artworks WHERE site_id=s;
+ INSERT INTO artworks VALUES(s,art,asset,'Booth','','',false,1);
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF NOT EXISTS(SELECT FROM planner_event_photos WHERE site_id=s AND art_id=art) THEN RAISE EXCEPTION 'draft save removed photo'; END IF;
+ SET CONSTRAINTS ALL DEFERRED;
+ -- Removing the work from the library removes the photo at commit.
+ DELETE FROM artworks WHERE site_id=s AND id=art;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM planner_event_photos WHERE site_id=s AND art_id=art) THEN RAISE EXCEPTION 'orphan photo kept'; END IF;
+ SET CONSTRAINTS ALL DEFERRED;
+ INSERT INTO planner_status_log(site_id,event_id,from_status,to_status) VALUES(s,ev,NULL,'interest');
+ BEGIN
+   INSERT INTO planner_status_log(site_id,event_id,from_status,to_status) VALUES(other,ev,NULL,'interest');
+   RAISE EXCEPTION 'cross-site status log accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO business_visibility(site_id,module) VALUES(s,'secrets');
+   RAISE EXCEPTION 'unknown business module accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ INSERT INTO business_visibility(site_id,module,public) VALUES(s,'events',true);
+ INSERT INTO reminder_rules(site_id,kind,offset_days) VALUES(s,'payment_due',2);
+ INSERT INTO calendar_feeds(site_id,name,scope,token_digest) VALUES(s,'Mine','private','digest-'||s);
+ -- Notices are idempotent by dedupe key.
+ INSERT INTO app_notices(site_id,dedupe_key,kind,title_key) VALUES(s,'rem:'||ev||':payment_due:2026-04-28:2','reminder','notice_payment_due');
+ BEGIN
+   INSERT INTO app_notices(site_id,dedupe_key,kind,title_key) VALUES(s,'rem:'||ev||':payment_due:2026-04-28:2','reminder','notice_payment_due');
+   RAISE EXCEPTION 'duplicate notice accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ DELETE FROM planner_events WHERE site_id=s AND id=ev;
+ IF EXISTS(SELECT FROM planner_status_log WHERE site_id=s) THEN RAISE EXCEPTION 'status log kept after event deletion'; END IF;
+ INSERT INTO planner_events(site_id,name) VALUES(s,'Second');
+ -- Deleting the account removes the whole tenant and nothing of the other.
+ DELETE FROM users WHERE id=u;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM planner_events WHERE site_id=s) OR EXISTS(SELECT FROM app_notices WHERE site_id=s)
+   OR EXISTS(SELECT FROM business_visibility WHERE site_id=s) OR EXISTS(SELECT FROM reminder_rules WHERE site_id=s)
+   OR EXISTS(SELECT FROM calendar_feeds WHERE site_id=s) THEN
+   RAISE EXCEPTION 'incomplete planner deletion';
+ END IF;
+ IF NOT EXISTS(SELECT FROM artworks WHERE site_id=other) THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
+END $$;
+ROLLBACK;

@@ -17,7 +17,7 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 **Convenções a seguir:**
 - Bounded contexts com acesso entre módulos só pelo `index.ts`.
 - `owned(tx, site, user)` no início de todo caso de uso com site.
-- Zod em `packages/shared` e migrations versionadas (a próxima é `0015`).
+- Zod em `packages/shared` e migrations versionadas (a próxima é `0018`).
 - `Fault`/`assert` para erros.
 - Textos em PT-BR e EN (`copy.ts`).
 - Dinheiro em centavos inteiros.
@@ -28,8 +28,9 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 | Fase | Estado | Notas |
 |---|---|---|
 | 0. Linha de base | **concluída em 24/12/2026** | Detalhes abaixo |
-| 1. Eventos e editais | próxima | Começa pela migration `0015_planner.sql` |
-| 2–10 | pendentes | |
+| 1. Eventos e editais | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo, incluindo o complemento da 0017. Sem commit |
+| 2. Lembretes e iCal | próxima | `reminder_rules`, `calendar_feeds` e `app_notices` já existem (0015/0016); falta o tick, as regras, a UI de avisos e o `.ics` |
+| 3–10 | pendentes | |
 
 **O que a Fase 0 fez:**
 - `ZipWriter` movido para `apps/api/src/platform/zip.ts`. O `migration` reexporta.
@@ -40,6 +41,42 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
   - Não havia bug no formulário de comissão fechada: o formulário já ficava desabilitado.
 - Docker Compose completo: `Dockerfile`, `.dockerignore`, `scripts/compose/initdb/` e os serviços `postgres`, `migrate`, `api` e `web` em `compose.yaml`. O README tem a seção "Full stack with Docker Compose".
 - `docs/` saiu do `.gitignore`.
+
+**O que a Fase 1 fez:**
+- **Migrations** `0015_planner.sql` (`sites.time_zone` + `time_zone_set_at`, `business_visibility`, `planner_events`, `planner_status_log`, `planner_event_photos`, `reminder_rules`, `calendar_feeds`) e `0016_notices.sql` (`app_notices`). Espelhadas em `packages/db/src/schema.ts`.
+- **Shared** `packages/shared/src/planner.ts`: status, grafo de transições (`eventMoves`/`canMoveEvent`), `localDate`, `validTimeZone` e os schemas Zod (`plannerEventCreate`/`plannerEventPatch`, dinheiro em centavos inteiros). Cota `quotas.activeEvents` em `plans.ts` (Free 15, Artist 150, Studio `null`).
+- **API** módulo `planner` (`domain/status.ts`, `application/events.ts`, `presentation/planner.routes.ts`):
+  - `GET|POST /sites/:site/planner/events`, `GET|PATCH|DELETE …/events/:id`, `POST …/:id/status`, `PUT …/:id/photos`.
+  - `GET /sites/:site/business`, `PUT …/business/time-zone` (`auto: true` só preenche se ainda não houver fuso escolhido), `PUT …/business/visibility`.
+  - Job `attendPastEvents` (confirmado → participei no dia seguinte ao fim, no fuso do site) na manutenção horária.
+- **Notifications** ganhou `notify`/`listNotices`/`readNotice` e as rotas `GET /sites/:site/notices` e `POST …/notices/:id/read`. Nada cria avisos ainda (Fase 2).
+- **Web** `features/planner`: grupo **Negócio** na navegação com **Eventos** (Planilha com edição inline otimista, Kanban com destinos válidos e menu "Mover para", Calendário mês/lista, Feiras passadas com fotos da biblioteca, diálogo de detalhe com histórico). Fuso em Configurações → Idioma e região, preenchido pelo navegador no primeiro acesso.
+- **Export LGPD** (`/me/export`) inclui eventos, fotos, histórico, fuso e visibilidade.
+- **Testes:** 9 casos em `tests/domain.test.ts`, 1 em `tests/architecture.test.ts` (dependências permitidas do planner e do notifications), bloco novo em `tests/database.sql`, `tests/planner.test.ts` (3 casos de integração) e `tests/browser/planner.spec.ts`.
+- **Complemento a partir de uma planilha real de feiras** (`docs/Exemplo de planilha de eventos.csv`, export do Notion), na migration `0017_planner_fields.sql`:
+  - `booth_size` (tamanho da mesa, texto livre: "0,7x0,8", "1,40x70"), `start_time`/`end_time` (horário opcional, igual em todos os dias, no fuso do site), `application_url` (link do formulário de inscrição, separado do link do edital) e `contact` (texto: @instagram, e-mail, telefone).
+  - Status novo `skipped` ("Não me inscrevi"): sai de `interest` ou `open_call`, não conta na cota e pode ser reaberto como `interest`.
+  - Atalho `applied → approved | rejected`: "Aguardando resultado" virou opcional, porque na planilha real "Aplicado" já significa esperando.
+  - Horários: exigem data de início; a hora de fim exige a de início; num evento de um dia o fim vem depois do início (código `invalid_times`, também checado no banco).
+  - Planilha ganhou a coluna "Mesa"; o detalhe ganhou horários, link de inscrição, contato e mesa; os cards do Kanban e a lista do calendário mostram horário e mesa; o export LGPD inclui os campos novos.
+  - **A numeração da §2 a partir de `0017` anda uma casa**: `private_files` passa a ser `0018`, `ledger` `0019`, e assim por diante.
+- **Para a Fase 5 (importação)**, o CSV mostrou: datas no formato do Notion ("29 de agosto de 2026 → 30 de agosto de 2026", "14 de junho de 2026 10:00 (BRT) → 18:00"), que o `tabular.ts` previsto não lê; dados na coluna errada ("1600" em contato, "Hotel Nikkey" em tamanho da mesa), que precisam virar erro por linha; e "Valor da Inscrição" ambíguo entre taxa de inscrição e preço do estande, que o mapeamento deve deixar o artista escolher. A coluna "Caixa de seleção." é só o checkbox de to-do do Notion de quem montou a planilha, sem significado próprio: a importação deve deixá-la de fora.
+
+**Desvios do plano na Fase 1 (para revisão):**
+- **Sem FK de `planner_event_photos` para `artworks`.** O `writeDraft` do portfolio apaga e reinsere todas as linhas de `artworks` a cada salvamento do draft. Uma FK com cascade apagaria as fotos a cada salvamento, e uma FK restritiva impediria tirar a obra da biblioteca. No lugar: trigger `BEFORE INSERT` que exige a obra do mesmo site, e uma constraint trigger adiada em `artworks` que remove a foto no commit só se a obra sumiu de verdade. Testado no SQL e pela API (salvar o draft mantém a foto).
+- **O grafo de transições mora em `@doodallery/shared`**, não em `planner/domain`, porque o Kanban precisa dele (o web não importa a API). Mesmo padrão de `requestTransitions`. O `planner/domain/status.ts` usa o grafo e guarda as demais regras.
+- **Reabrir:** `canceled → interest` foi adicionado (o plano não previa volta; sem isso um clique errado em "Cancelado" seria definitivo).
+- **Eventos ativos** excluem também `rejected` e `attended`, além de passados e cancelados. Reabrir um evento ou mover as datas de um passado para o futuro também consome cota.
+- **Datas opcionais:** `starts_on` aceita nulo (um edital de interesse pode não ter data ainda). Evento sem data nunca é passado e conta como ativo.
+- Mover para `paid` preenche `payment_status='paid'`, `paid_on` (hoje) e `paid_amount` (preço do estande) quando vazios. Aprovar com taxa marca o pagamento como pendente.
+- `GET …/events/:id/ics`, lembretes e feeds ficaram para a Fase 2, como na §11. A UI do painel de visibilidade fica para a Fase 6; a API e o campo por evento já existem.
+- Só a entrada **Eventos** aparece no grupo Negócio; as demais entram com suas fases.
+
+**Resultados da Fase 1 (25/12/2026, Postgres do compose):**
+- `pnpm lint`, `pnpm typecheck`, `pnpm test:unit` (65/65), `pnpm db:test:migrate`, `pnpm test:sql` (3 blocos) e `pnpm test` (92/92) passam no host, já com a 0017. Antes da 0017, `test:sql` e `test` também passaram dentro do container `api` (não repetido depois da 0017).
+- No host, o `psql` não está no PATH: rode `test:sql` com `PATH="/c/Program Files/PostgreSQL/19/bin:$PATH"`.
+- E2E rodados contra o compose: `planner`, `studio-sections` e `creator-tools` passam. O E2E completo e os visuais não foram rodados.
+- Depois de mudar `packages/shared`, reinicie o container `web`: o polling do Next viu o arquivo novo, mas não o `index.ts` alterado.
 
 **Ambiente:**
 - O Docker roda **dentro do WSL `Ubuntu`**. Não está no PATH do Windows e não há Docker Desktop.

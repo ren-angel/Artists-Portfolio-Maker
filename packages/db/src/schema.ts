@@ -8,6 +8,8 @@ import {
   jsonb,
   primaryKey,
   bigint,
+  char,
+  time as time_,
 } from "drizzle-orm/pg-core";
 import type { Draft } from "@doodallery/shared";
 const time = (name: string) =>
@@ -42,6 +44,8 @@ export const sites = pgTable("sites", {
   discoveryTags: text("discovery_tags").notNull().default(""),
   indexable: boolean().notNull().default(true),
   publishedId: uuid("published_id"),
+  timeZone: text("time_zone").notNull().default("America/Sao_Paulo"),
+  timeZoneSetAt: time("time_zone_set_at"),
   createdAt: time("created_at").notNull().defaultNow(),
   updatedAt: time("updated_at").notNull().defaultNow(),
 });
@@ -275,6 +279,113 @@ export const savedSections = pgTable(
     id: uuid().notNull().defaultRandom(),
     name: text().notNull(),
     blocks: jsonb().$type<Draft["pages"][number]["blocks"]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+
+/* Business planner (0015) and in-app notices (0016). */
+export const businessVisibility = pgTable(
+  "business_visibility",
+  { siteId: siteId(), module: text().notNull(), public: boolean().notNull().default(false), updatedAt: time("updated_at").notNull().defaultNow() },
+  (t) => [primaryKey({ columns: [t.siteId, t.module] })],
+);
+export const plannerEvents = pgTable(
+  "planner_events",
+  {
+    siteId: siteId(),
+    id: uuid().notNull().defaultRandom(),
+    name: text().notNull(),
+    organizer: text().notNull().default(""),
+    city: text().notNull().default(""),
+    address: text().notNull().default(""),
+    startsOn: date("starts_on"),
+    endsOn: date("ends_on"),
+    startTime: time_("start_time"),
+    endTime: time_("end_time"),
+    boothSize: text("booth_size").notNull().default(""),
+    applicationUrl: text("application_url").notNull().default(""),
+    contact: text().notNull().default(""),
+    applicationOpens: date("application_opens"),
+    applicationCloses: date("application_closes"),
+    rulesUrl: text("rules_url").notNull().default(""),
+    rulesNotes: text("rules_notes").notNull().default(""),
+    currency: char({ length: 3 }).notNull().default("BRL"),
+    applicationFee: integer("application_fee"),
+    boothPrice: integer("booth_price"),
+    paymentStatus: text("payment_status").notNull().default("none"),
+    paidAmount: integer("paid_amount"),
+    paidOn: date("paid_on"),
+    paymentDue: date("payment_due"),
+    status: text().notNull().default("interest"),
+    resultNotes: text("result_notes").notNull().default(""),
+    notes: text().notNull().default(""),
+    tags: text().array().notNull().default([]),
+    visibility: text().notNull().default("private"),
+    catalogId: uuid("catalog_id"),
+    version: integer().notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const plannerStatusLog = pgTable(
+  "planner_status_log",
+  {
+    siteId: uuid("site_id").notNull(),
+    id: bigint({ mode: "bigint" }).notNull().generatedAlwaysAsIdentity(),
+    eventId: uuid("event_id").notNull(),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status").notNull(),
+    actor: text().notNull().default("artist"),
+    at: time("at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const plannerEventPhotos = pgTable(
+  "planner_event_photos",
+  { siteId: uuid("site_id").notNull(), eventId: uuid("event_id").notNull(), artId: uuid("art_id").notNull(), position: integer().notNull() },
+  (t) => [primaryKey({ columns: [t.siteId, t.eventId, t.artId] })],
+);
+export const reminderRules = pgTable(
+  "reminder_rules",
+  {
+    siteId: siteId(),
+    id: uuid().notNull().defaultRandom(),
+    kind: text().notNull(),
+    offsetDays: integer("offset_days").notNull(),
+    channel: text().notNull().default("app"),
+    enabled: boolean().notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const calendarFeeds = pgTable(
+  "calendar_feeds",
+  {
+    siteId: siteId(),
+    id: uuid().notNull().defaultRandom(),
+    name: text().notNull(),
+    scope: text().notNull(),
+    filter: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    tokenDigest: text("token_digest").notNull().unique(),
+    createdAt: time("created_at").notNull().defaultNow(),
+    revokedAt: time("revoked_at"),
+    lastUsedAt: time("last_used_at"),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const appNotices = pgTable(
+  "app_notices",
+  {
+    siteId: siteId(),
+    id: uuid().notNull().defaultRandom(),
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    kind: text().notNull(),
+    titleKey: text("title_key").notNull(),
+    params: jsonb().$type<Record<string, string | number>>().notNull().default({}),
+    link: text().notNull().default(""),
+    createdAt: time("created_at").notNull().defaultNow(),
+    readAt: time("read_at"),
+    dismissedAt: time("dismissed_at"),
   },
   (t) => [primaryKey({ columns: [t.siteId, t.id] })],
 );

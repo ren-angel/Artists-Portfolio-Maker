@@ -42,6 +42,10 @@ export type Quotas = {
   broadcastsPerMonth: number;
   /** Unrevoked private client links per site. */
   shareLinks: number;
+  /** Planner events that are neither over nor closed (canceled, skipped, rejected or
+      attended). null means unlimited. Over-limit sites keep and edit theirs;
+      only adding or reopening one is blocked. */
+  activeEvents: number | null;
 };
 export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features; quotas: Quotas };
 export type Price = { amount: number; currency: string };
@@ -54,21 +58,21 @@ export const plans: Record<PlanId, Plan> = {
     rank: 0,
     limits: { sites: 1, pages: 5, artworks: 50, storage: 200 * MB, upload: 12 * MB },
     features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, appearance: "basic", analytics: "basic" },
-    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0 },
+    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15 },
   },
   artist: {
     id: "artist",
     rank: 1,
     limits: { sites: 1, pages: 15, artworks: 350, storage: 2048 * MB, upload: 12 * MB },
     features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "more", analytics: "basic" },
-    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20 },
+    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150 },
   },
   studio: {
     id: "studio",
     rank: 2,
     limits: { sites: 1, pages: 30, artworks: 1500, storage: 10240 * MB, upload: 12 * MB },
     features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "advanced", analytics: "advanced" },
-    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100 },
+    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null },
   },
 };
 

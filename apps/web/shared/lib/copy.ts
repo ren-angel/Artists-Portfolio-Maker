@@ -403,6 +403,22 @@ const phrases = {
   blush: ["Blush", "Rosado"],
   sage: ["Sage", "Sálvia"],
   midnight: ["Midnight", "Meia-noite"],
+  businessNav: ["Business", "Negócio"],
+  eventsNav: ["Events", "Eventos"],
+  event_limit: ["Active event limit reached for your plan.", "Limite de eventos ativos do seu plano atingido."],
+  invalid_dates: [
+    "Check the dates: the end can't be before the start, and applications can't close before they open.",
+    "Confira as datas: o fim não pode ser antes do início, e a inscrição não pode fechar antes de abrir.",
+  ],
+  invalid_artwork: ["Choose works from your own library.", "Escolha obras da sua própria biblioteca."],
+  photo_limit: ["Photo limit for this event reached.", "Limite de fotos deste evento atingido."],
+  invalid_time_zone: ["Choose a valid time zone.", "Escolha um fuso horário válido."],
+  invalid_amount: ["Enter an amount like 180 or 180,50.", "Informe um valor como 180 ou 180,50."],
+  name_required: ["Give the event a name.", "Dê um nome ao evento."],
+  invalid_times: [
+    "Check the hours: they need a start date and a start time, and on a one-day event the end comes after the start.",
+    "Confira os horários: precisam de data de início e hora de início, e num evento de um dia o fim vem depois do início.",
+  ],
 } satisfies Record<string, readonly [string, string]>;
 export type Key = keyof typeof phrases;
 export const t = (lang: Lang, key: Key) => phrases[key][lang === "en" ? 0 : 1];

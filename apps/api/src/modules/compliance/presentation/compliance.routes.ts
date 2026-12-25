@@ -98,6 +98,27 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
               (select count(*)::int from share_links l where (l.site_id,l.kind,l.item_id)=(p.site_id,p.kind,p.item_id) and l.revoked_at is null) as "activeLinks"
               from protected_items p where p.site_id=${s.id}`,
           ),
+          // Business planner (0015): events, their status history and settings.
+          business: {
+            timeZone: s.time_zone,
+            visibility: await rows(tx, sql`select module,public from business_visibility where site_id=${s.id}`),
+            events: await rows(
+              tx,
+              sql`select e.id,e.name,e.organizer,e.city,e.address,e.starts_on::text as "startsOn",e.ends_on::text as "endsOn",
+                to_char(e.start_time,'HH24:MI') as "startTime",to_char(e.end_time,'HH24:MI') as "endTime",
+                e.booth_size as "boothSize",e.application_url as "applicationUrl",e.contact,
+                e.application_opens::text as "applicationOpens",e.application_closes::text as "applicationCloses",
+                e.rules_url as "rulesUrl",e.rules_notes as "rulesNotes",e.currency,e.application_fee as "applicationFee",
+                e.booth_price as "boothPrice",e.payment_status as "paymentStatus",e.paid_amount as "paidAmount",
+                e.paid_on::text as "paidOn",e.payment_due::text as "paymentDue",e.status,e.result_notes as "resultNotes",
+                e.notes,e.tags,e.visibility,e.created_at as "createdAt",
+                coalesce((select array_agg(p.art_id order by p.position) from planner_event_photos p
+                  where (p.site_id,p.event_id)=(e.site_id,e.id)),'{}') as photos,
+                coalesce((select jsonb_agg(jsonb_build_object('from',l.from_status,'to',l.to_status,'actor',l.actor,'at',l.at) order by l.at)
+                  from planner_status_log l where (l.site_id,l.event_id)=(e.site_id,e.id)),'[]') as history
+                from planner_events e where e.site_id=${s.id} order by e.starts_on nulls last,e.created_at`,
+            ),
+          },
           media: (await rows<{ id: string }>(tx, sql`select id from assets where site_id=${s.id}`)).map(
             (a) => env.APP_ORIGIN + "/api/media/" + s.id + "/" + a.id + "/master",
           ),

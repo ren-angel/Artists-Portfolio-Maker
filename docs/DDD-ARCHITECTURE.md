@@ -20,7 +20,8 @@ The code is organized by product capability (bounded context), not by file type.
 | Administration | `administration` | `features/admin` | Operator console and audit log |
 | Commission Requests | `commissions` | `features/commissions/Requests.tsx`, `entities/portfolio/templates/PublicForm.tsx` | Public request form intake (open/waitlist/closed), spam limits, monthly quota, studio inbox and status transitions |
 | Audience | `audience` | `features/audience`, `app/subscriptions` | Series follows and the Mail Club: double opt-in, unsubscribe and one-click unsubscribe, test sends, newsletters, chapter notices |
-| Notifications | `notifications` | - | Transactional outbox (`mail_outbox`): idempotent enqueue by dedupe key, claimed delivery with retry and backoff |
+| Notifications | `notifications` | - (the notices UI arrives with reminders) | Transactional outbox (`mail_outbox`): idempotent enqueue by dedupe key, claimed delivery with retry and backoff; in-app notices (`app_notices`) with read state |
+| Business Planner | `planner` | `features/planner` | Fairs, events and open calls (`planner_*`), the status graph, photos picked from the library, the active-event quota, the site time zone and per-module public visibility. Named `planner` because `events` is the account activity log |
 | Client Access | `access` | `features/sharing`, `entities/portfolio/LockScreen.tsx` | Password protection and revocable private links for pages and galleries, sealed grants, the same check for their images |
 | Migration | `migration` | `features/migration` | Folder/ZIP import planning (quotas, formats, safe paths), staged imports and cleanup, content export as ZIP |
 
@@ -41,7 +42,9 @@ platform ─╳→ modules
 Module dependencies (no cycles; checked by the architecture test):
 
 ```
-identity, tenancy, entitlements, notifications ← no module dependencies
+identity, tenancy, entitlements ← no module dependencies
+notifications → tenancy, identity          (notice routes)
+planner      → tenancy, entitlements, identity (+ notifications for reminders)
 access       → tenancy, entitlements, identity
 media        → tenancy, entitlements, identity, access
 audience     → tenancy, entitlements, identity, notifications, access
@@ -81,6 +84,7 @@ Examples of rules that moved out of route handlers into `domain/`:
 - `domains/domain/hostname.ts`: hostname normalization and blocking, DNS proof evaluation.
 - `analytics/domain/traffic.ts`: automated-traffic filter, path normalization, referrer categories, report windows.
 - `identity/domain/credentials.ts`: credential formats, lifetimes, session cookie policy.
+- `planner/domain/status.ts`: past and active events in the site's zone, quota on reopening, date order, status side effects, the daily "attended" rule (the transition graph itself is shared with the studio in `@doodallery/shared/planner.ts`).
 
 Plan definitions, the subscription state machine, the draft contract, block allowlist and the publication filter live in `@doodallery/shared` because both apps use them.
 

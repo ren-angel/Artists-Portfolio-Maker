@@ -106,3 +106,18 @@ test("web code never imports API or database packages", () => {
         `${relative(root, file)} imports server-only ${spec}`,
       );
 });
+
+test("business modules depend only on the contexts the plan allows", () => {
+  // docs/BUSINESS-TOOLS-PLAN.md §1: the planner must not see ledger,
+  // inventory, commerce or portfolio; they depend on it, not the reverse.
+  const allowed: Record<string, string[]> = {
+    planner: ["tenancy", "entitlements", "identity", "notifications"],
+    notifications: ["tenancy", "identity"],
+  };
+  for (const [module, deps] of Object.entries(allowed))
+    for (const file of files(join(modules, module)))
+      for (const spec of imports(file).filter((s) => s.startsWith("."))) {
+        const other = moduleOf(resolveSpec(file, spec));
+        if (other && other !== module) assert.ok(deps.includes(other), `${relative(root, file)} imports ${other}`);
+      }
+});

@@ -10,6 +10,7 @@ export * from "./requests.ts";
 export * from "./audience.ts";
 export * from "./access.ts";
 export * from "./imports.ts";
+export * from "./planner.ts";
 
 export const templateNames = [
   "gallery",

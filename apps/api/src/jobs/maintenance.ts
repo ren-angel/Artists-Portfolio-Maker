@@ -6,6 +6,7 @@ import { recheckDomains } from "../modules/domains/index.ts";
 import { pruneAnalytics } from "../modules/analytics/index.ts";
 import { pruneOutbox } from "../modules/notifications/index.ts";
 import { expireImports } from "../modules/migration/index.ts";
+import { attendPastEvents } from "../modules/planner/index.ts";
 import { tick } from "./scheduler.ts";
 
 /* Hourly maintenance (`pnpm cleanup`). Each step is independent so one
@@ -25,6 +26,7 @@ try {
     ["analytics", () => pruneAnalytics(db, env)],
     ["imports", () => expireImports(db)],
     ["outbox", () => pruneOutbox(db)],
+    ["planner", () => attendPastEvents(db)],
     // Catch-up for deployments without the minute scheduler.
     ["scheduler", () => tick(db, env)],
   ] as const)

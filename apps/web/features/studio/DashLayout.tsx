@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import {
-  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp,
+  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp, CalendarDays,
   ChevronLeft,
   ExternalLink,
   FileText,
@@ -42,6 +42,7 @@ export type Tab =
   | "characters"
   | "projects"
   | "shop"
+  | "events"
   | "audience"
   | "sharing"
   | "migration"
@@ -66,6 +67,8 @@ const CREATE: typeof STUDIO = [
   { id: "projects", icon: FolderKanban, key: "projectsNav" },
   { id: "shop", icon: ShoppingBag, key: "shopNav" },
 ];
+/* Business tools: events now; sales, stock, store and orders in later phases. */
+const BUSINESS: typeof STUDIO = [{ id: "events", icon: CalendarDays, key: "eventsNav" }];
 const GROWTH: typeof STUDIO = [
   { id: "audience", icon: Mail, key: "audienceNav" },
   { id: "sharing", icon: KeyRound, key: "sharingNav" },
@@ -197,6 +200,12 @@ function Sidebar(p: Props & { collapsed: boolean; onNavigate?: () => void }) {
         {!collapsed && <p className="mt-5 px-2 pb-1.5 text-[9px] font-semibold uppercase tracking-[0.2em] text-ink/30">{t(l, "createNav")}</p>}
         <div className={cn("space-y-0.5", collapsed && "mt-3")}>
           {CREATE.map((item) => (
+            <NavItem key={item.id} item={item} l={l} active={p.tab === item.id} collapsed={collapsed} onClick={() => go(item.id)} />
+          ))}
+        </div>
+        {!collapsed && <p className="mt-5 px-2 pb-1.5 text-[9px] font-semibold uppercase tracking-[0.2em] text-ink/30">{t(l, "businessNav")}</p>}
+        <div className={cn("space-y-0.5", collapsed && "mt-3")}>
+          {BUSINESS.map((item) => (
             <NavItem key={item.id} item={item} l={l} active={p.tab === item.id} collapsed={collapsed} onClick={() => go(item.id)} />
           ))}
         </div>

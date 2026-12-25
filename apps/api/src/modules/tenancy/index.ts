@@ -19,6 +19,9 @@ export type Site = {
   published_id: string | null;
   owner_id: string;
   settings: { commissions?: unknown; shop?: unknown; club?: unknown };
+  /** IANA zone for business dates and reminders (0015). */
+  time_zone: string;
+  time_zone_set_at: Date | null;
 };
 
 /** Locks the site for update when it belongs to `user`; otherwise 404. */

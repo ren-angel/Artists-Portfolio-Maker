@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialDraft, newCreative, type Draft } from "@doodallery/shared";
+import {
+  emptyEventFields,
+  eventMoves,
+  eventStatuses,
+  eventTransitions,
+  initialDraft,
+  localDate,
+  newCreative,
+  plannerEventCreate,
+  plannerEventPatch,
+  plans,
+  validTimeZone,
+  type Draft,
+  type EventStatus,
+} from "@doodallery/shared";
 import { Fault } from "../apps/api/src/platform/errors.ts";
 import { classify } from "../apps/api/src/platform/http.ts";
 import {
@@ -14,6 +28,17 @@ import { assertCanReserve, assertFitsAfterProcessing, objectKey } from "../apps/
 import { evaluateDns, normalizeHost } from "../apps/api/src/modules/domains/domain/hostname.ts";
 import { countedPath, isAutomated, referrerCategory, reportWindow } from "../apps/api/src/modules/analytics/domain/traffic.ts";
 import { sessionCookie } from "../apps/api/src/modules/identity/domain/credentials.ts";
+import {
+  assertActiveQuota,
+  assertEventDates,
+  assertEventHours,
+  assertTransition,
+  becomesActive,
+  isActive,
+  isPast,
+  shouldAutoAttend,
+  statusEffects,
+} from "../apps/api/src/modules/planner/domain/status.ts";
 
 /* Pure domain rules extracted from route handlers. No database. */
 
@@ -124,4 +149,139 @@ test("errors map to stable public codes without internals", () => {
   assert.deepEqual(classify(Object.assign(new Error("dup key value"), { code: "23505" })), { status: 409, code: "already_exists" });
   assert.deepEqual(classify(new Error("connection refused at 10.0.0.5")), { status: 500, code: "request_failed" });
   assert.deepEqual(classify(Object.assign(new Error("x"), { statusCode: 429 })), { status: 429, code: "rate_limit" });
+});
+
+/* Planner (business tools, phase 1). */
+
+const undated = { startsOn: null, endsOn: null };
+
+test("event status graph follows the application path and allows cancel from anything but attended", () => {
+  const free = { boothPrice: null };
+  assert.deepEqual(eventMoves("interest", free), ["open_call", "applied", "skipped", "canceled"]);
+  // "Awaiting result" is optional: applied can go straight to the answer.
+  assert.deepEqual(eventMoves("applied", free), ["awaiting_result", "approved", "rejected", "canceled"]);
+  fails(() => assertTransition("awaiting_result", "skipped", free), "invalid_transition");
+  assert.deepEqual(eventMoves("awaiting_result", free), ["approved", "rejected", "canceled"]);
+  assert.deepEqual(eventMoves("paid", free), ["confirmed", "canceled"]);
+  assert.deepEqual(eventMoves("confirmed", free), ["attended", "canceled"]);
+  assert.deepEqual(eventMoves("attended", free), []);
+  for (const s of eventStatuses)
+    if (!["attended", "canceled", "skipped"].includes(s)) assert.ok(eventMoves(s, free).includes("canceled"), s + " → canceled");
+  // Every target is a known status and no status lists itself.
+  for (const [from, targets] of Object.entries(eventTransitions))
+    for (const to of targets) assert.ok(eventStatuses.includes(to) && to !== from);
+  // A canceled event can be reopened; going backwards otherwise is not offered.
+  assert.deepEqual(eventMoves("canceled", free), ["interest"]);
+  assert.deepEqual(eventMoves("skipped", free), ["interest"]);
+  fails(() => assertTransition("applied", "interest", free), "invalid_transition");
+  fails(() => assertTransition("approved", "approved", free), "invalid_transition");
+  fails(() => assertTransition("attended", "canceled", free), "invalid_transition");
+  fails(() => assertTransition("open_call", "approved", free), "invalid_transition");
+});
+
+test("approved → confirmed skips payment only when there is no booth fee", () => {
+  assertTransition("approved", "confirmed", { boothPrice: null });
+  assertTransition("approved", "confirmed", { boothPrice: 0 });
+  fails(() => assertTransition("approved", "confirmed", { boothPrice: 15000 }), "invalid_transition");
+  assert.deepEqual(eventMoves("approved", { boothPrice: 15000 }), ["paid", "canceled"]);
+  assertTransition("interest", "applied", { boothPrice: 15000 });
+});
+
+test("status changes fill in payment facts without overwriting the artist's entries", () => {
+  const e = { paymentStatus: "none" as const, paidAmount: null, paidOn: null, boothPrice: 12000 };
+  assert.deepEqual(statusEffects("paid", e, "2026-03-02"), { paymentStatus: "paid", paidOn: "2026-03-02", paidAmount: 12000 });
+  assert.deepEqual(statusEffects("paid", { ...e, paidAmount: 10000, paidOn: "2026-02-20" }, "2026-03-02"), {
+    paymentStatus: "paid",
+    paidOn: "2026-02-20",
+    paidAmount: 10000,
+  });
+  assert.deepEqual(statusEffects("approved", e, "2026-03-02"), { paymentStatus: "pending" });
+  assert.deepEqual(statusEffects("approved", { ...e, boothPrice: 0 }, "2026-03-02"), {});
+  assert.deepEqual(statusEffects("applied", e, "2026-03-02"), {});
+});
+
+test("an event is past after its last day in the site's time zone", () => {
+  assert.equal(isPast({ startsOn: "2026-05-01", endsOn: "2026-05-03" }, "2026-05-03"), false);
+  assert.equal(isPast({ startsOn: "2026-05-01", endsOn: "2026-05-03" }, "2026-05-04"), true);
+  assert.equal(isPast({ startsOn: "2026-05-01", endsOn: null }, "2026-05-02"), true);
+  assert.equal(isPast(undated, "2099-01-01"), false);
+  // 02:30 UTC on 4 May is still 3 May in São Paulo (UTC−3) but 4 May in Lisbon.
+  const now = new Date("2026-05-04T02:30:00Z");
+  assert.equal(localDate(now, "America/Sao_Paulo"), "2026-05-03");
+  assert.equal(localDate(now, "Europe/Lisbon"), "2026-05-04");
+  const fair = { startsOn: "2026-05-01", endsOn: "2026-05-03" };
+  assert.equal(isPast(fair, localDate(now, "America/Sao_Paulo")), false);
+  assert.equal(isPast(fair, localDate(now, "Europe/Lisbon")), true);
+  assert.ok(validTimeZone("America/Sao_Paulo"));
+  assert.ok(!validTimeZone("Mars/Olympus") && !validTimeZone(""));
+});
+
+test("only open, upcoming events use the active-event quota", () => {
+  const today = "2026-06-10";
+  const upcoming = { status: "applied" as EventStatus, startsOn: "2026-07-01", endsOn: "2026-07-02" };
+  assert.ok(isActive(upcoming, today));
+  assert.ok(isActive({ ...upcoming, ...undated }, today));
+  for (const status of ["canceled", "skipped", "rejected", "attended"] as const) assert.ok(!isActive({ ...upcoming, status }, today));
+  assert.ok(!isActive({ ...upcoming, startsOn: "2026-06-01", endsOn: "2026-06-09" }, today));
+  // Reopening or moving dates forward needs room; editing an active one does not.
+  assert.ok(becomesActive({ ...upcoming, status: "canceled" }, { ...upcoming, status: "interest" }, today));
+  assert.ok(becomesActive({ ...upcoming, startsOn: "2026-01-01", endsOn: null }, upcoming, today));
+  assert.ok(!becomesActive(upcoming, { ...upcoming, endsOn: "2026-07-05" }, today));
+  assertActiveQuota(14, 15);
+  fails(() => assertActiveQuota(15, 15), "event_limit");
+  fails(() => assertActiveQuota(40, 15), "event_limit"); // downgraded: no new ones
+  assertActiveQuota(1_000_000, null);
+  assert.equal(plans.free.quotas.activeEvents, 15);
+  assert.equal(plans.artist.quotas.activeEvents, 150);
+  assert.equal(plans.studio.quotas.activeEvents, null);
+});
+
+test("event dates and the application window must be in order", () => {
+  const ok = { ...undated, applicationOpens: null, applicationCloses: null };
+  assertEventDates(ok);
+  assertEventDates({ ...ok, startsOn: "2026-05-01", endsOn: "2026-05-01" });
+  fails(() => assertEventDates({ ...ok, startsOn: "2026-05-02", endsOn: "2026-05-01" }), "invalid_dates");
+  fails(() => assertEventDates({ ...ok, endsOn: "2026-05-01" }), "invalid_dates");
+  fails(() => assertEventDates({ ...ok, applicationOpens: "2026-03-10", applicationCloses: "2026-03-01" }), "invalid_dates");
+});
+
+test("the daily job only attends confirmed events that are over", () => {
+  const fair = { startsOn: "2026-05-01", endsOn: "2026-05-03" };
+  assert.ok(shouldAutoAttend({ ...fair, status: "confirmed" }, "2026-05-04"));
+  assert.ok(!shouldAutoAttend({ ...fair, status: "confirmed" }, "2026-05-03"));
+  assert.ok(!shouldAutoAttend({ ...fair, status: "paid" }, "2026-05-10"));
+  assert.ok(!shouldAutoAttend({ ...undated, status: "confirmed" }, "2026-05-10"));
+});
+
+test("event input keeps money in integer cents, safe links and unique tags", () => {
+  const e = plannerEventCreate.parse({ name: "  Feira  ", boothPrice: 15000, tags: ["Zine", "zine", "Print"] });
+  assert.equal(e.name, "Feira");
+  assert.equal(e.status, "interest");
+  assert.deepEqual(e.tags, ["zine", "Print"]);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", boothPrice: 150.5 }).success);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", boothPrice: -1 }).success);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", rulesUrl: "javascript:alert(1)" }).success);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", startsOn: "03/05/2026" }).success);
+  assert.ok(!plannerEventPatch.safeParse({ city: "Recife" }).success, "patch needs a version");
+  assert.deepEqual(Object.keys(plannerEventPatch.parse({ version: 2, city: "Recife" })), ["city", "version"]);
+  assert.equal(emptyEventFields.visibility, "private");
+});
+
+test("event hours are optional, need a date and stay in order on one-day events", () => {
+  const day = { startsOn: "2026-06-14", endsOn: null };
+  assertEventHours({ ...day, startTime: null, endTime: null });
+  assertEventHours({ ...day, startTime: "10:00", endTime: "18:00" });
+  assertEventHours({ ...day, startTime: "10:00", endTime: null });
+  fails(() => assertEventHours({ ...day, startTime: "18:00", endTime: "10:00" }), "invalid_times");
+  fails(() => assertEventHours({ ...day, startTime: "10:00", endTime: "10:00" }), "invalid_times");
+  fails(() => assertEventHours({ ...day, startTime: null, endTime: "18:00" }), "invalid_times");
+  fails(() => assertEventHours({ startsOn: null, endsOn: null, startTime: "10:00", endTime: null }), "invalid_times");
+  // A night event spanning two days may close earlier on the clock.
+  assertEventHours({ startsOn: "2026-06-14", endsOn: "2026-06-15", startTime: "20:00", endTime: "02:00" });
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", startTime: "25:00" }).success);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", startTime: "10:00:00" }).success);
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", applicationUrl: "javascript:alert(1)" }).success);
+  const e = plannerEventCreate.parse({ name: "x", boothSize: " 1,40x0,6 ", contact: "@feira" });
+  assert.equal(e.boothSize, "1,40x0,6");
+  assert.ok(!plannerEventCreate.safeParse({ name: "x", boothSize: "x".repeat(61) }).success);
 });

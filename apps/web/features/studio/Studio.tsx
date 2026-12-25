@@ -28,6 +28,8 @@ import { Audience } from "../audience/Audience";
 import { Sharing } from "../sharing/Sharing";
 import { Migration } from "../migration/Migration";
 import { ShopSettings } from "../creative/ShopSettings";
+import { Events } from "../planner/Events";
+import { useBrowserTimeZone } from "../planner/TimeZoneField";
 import { planName } from "../billing/PlanCards";
 import { Sparkle } from "../../shared/ui/bits";
 
@@ -47,6 +49,7 @@ const TITLES: Record<Tab, Parameters<typeof t>[1]> = {
   characters: "charactersNav",
   projects: "projectsNav",
   shop: "shopNav",
+  events: "eventsNav",
   audience: "audienceNav",
   sharing: "sharingNav",
   migration: "migrationNav",
@@ -78,6 +81,7 @@ function Workspace({
   refresh: () => Promise<void>;
 }) {
   const { data, update, status, flush, reload, current, error: saveError } = useDraft(initial);
+  useBrowserTimeZone(data.id);
   const d = data.draft;
   const limits = ent.limits;
   const [tab, setTab] = useState<Tab>(() =>
@@ -288,6 +292,7 @@ function Workspace({
         <Galleries d={d} update={update} l={l} site={data.id} publicBase={data.published ? publicHref : null} onSave={save} />
       )}
       {tab === "shop" && <ShopSettings d={d} update={update} l={l} />}
+      {tab === "events" && <Events l={l} site={data.id} artworks={d.artworks} onUpgrade={() => go("billing")} />}
       {(tab === "pages" || Object.hasOwn(CREATIVE_TABS, tab)) && (
         <Pages
           key={tab}

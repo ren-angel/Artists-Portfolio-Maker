@@ -7,11 +7,12 @@ import { api } from "../../shared/lib/client";
 import type { Artist, Update } from "../studio/use-draft";
 import { cn } from "../../shared/lib/cn";
 import { PageHeader } from "../../shared/ui/studio-kit";
+import { TimeZoneField } from "../planner/TimeZoneField";
 
 const SECTIONS = [
   { id: "profile", icon: User, label: ["Profile", "Perfil"] },
   { id: "account", icon: Lock, label: ["Account details", "Dados da conta"] },
-  { id: "language", icon: Globe, label: ["Language", "Idioma"] },
+  { id: "language", icon: Globe, label: ["Language and region", "Idioma e região"] },
   { id: "privacy", icon: Shield, label: ["Privacy & discovery", "Privacidade e descoberta"] },
   { id: "data", icon: Shield, label: ["Your data", "Seus dados"] },
   { id: "support", icon: LifeBuoy, label: ["Help & support", "Ajuda e suporte"] },
@@ -357,6 +358,15 @@ export function Settings({
                     <option value="pt-BR">Português (BR)</option>
                     <option value="en">English</option>
                   </select>
+                </Row>
+                <Row
+                  title={tr("Time zone", "Fuso horário")}
+                  body={tr(
+                    "Decides when an event is over and when business reminders arrive. Filled in from your browser the first time.",
+                    "Define quando um evento termina e quando chegam os lembretes do negócio. Preenchido pelo navegador no primeiro acesso.",
+                  )}
+                >
+                  <TimeZoneField l={l} site={site} className={cn(inputCls, "w-[220px]")} />
                 </Row>
               </div>
             </div>
