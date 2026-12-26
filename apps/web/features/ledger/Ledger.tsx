@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Pencil, Plus, Search, Trash2, Zap } from "lucide-react";
+import { Pencil, Plus, Search, Trash2, Upload, Zap } from "lucide-react";
 import { ledgerChannels, ledgerKinds, type LedgerChannel, type LedgerEntry, type LedgerKind, type PlannerEvent } from "@doodallery/shared";
 import { api } from "../../shared/lib/client";
 import { message, type Lang } from "../../shared/lib/copy";
 import { cn } from "../../shared/lib/cn";
 import { card, EmptyStudio, ghostPill, inkPill, input, label, PageHeader } from "../../shared/ui/studio-kit";
 import { Attachments } from "./Attachments";
+import { ImportDialog } from "../spreadsheets/ImportDialog";
+import { ExportMenu } from "../spreadsheets/ExportMenu";
 import { productOptions, type ItemList } from "../inventory/model";
 import { centsInput, channelName, formatCents, formatDay, kindName, parseCents, signed, type EntryList } from "./model";
 
@@ -26,6 +28,7 @@ export function Ledger({ l, site, onQuick, onUpgrade }: { l: Lang; site: string;
   const [editing, setEditing] = useState<LedgerEntry | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(() => {
     const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]);
@@ -94,6 +97,10 @@ export function Ledger({ l, site, onQuick, onUpgrade }: { l: Lang; site: string;
                 {tr(`${data.quota.used} of ${data.quota.limit} in 30 days`, `${data.quota.used} de ${data.quota.limit} em 30 dias`)}
               </span>
             )}
+            <button type="button" className={ghostPill} onClick={() => setImporting(true)}>
+              <Upload className="h-3.5 w-3.5" /> {tr("Import", "Importar")}
+            </button>
+            <ExportMenu l={l} site={site} datasets={["entries"]} />
             <button type="button" className={ghostPill} onClick={onQuick}>
               <Zap className="h-3.5 w-3.5" /> {tr("Quick entry", "Lançamento rápido")}
             </button>
@@ -104,6 +111,7 @@ export function Ledger({ l, site, onQuick, onUpgrade }: { l: Lang; site: string;
         }
       />
 
+      {importing && <ImportDialog l={l} site={site} target="entries" onClose={() => setImporting(false)} onDone={() => void load()} onUpgrade={onUpgrade} />}
       {(error === "entry_limit" || (editing === "new" && full)) && (
         <p role="alert" className="rounded-xl bg-butter/40 px-4 py-3 text-[12.5px] text-ink/75">
           {message(l, "entry_limit")}{" "}

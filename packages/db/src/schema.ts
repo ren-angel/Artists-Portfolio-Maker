@@ -513,3 +513,51 @@ export const inventoryMovements = pgTable(
   },
   (t) => [primaryKey({ columns: [t.siteId, t.id] })],
 );
+export const ledgerImports = pgTable(
+  "ledger_imports",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    target: text().notNull(),
+    source: text().notNull(),
+    fileName: text("file_name").notNull().default(""),
+    mapping: jsonb().$type<Record<string, unknown>>().notNull(),
+    status: text().notNull().default("planned"),
+    expiresAt: time("expires_at").notNull(),
+    rowsTotal: integer("rows_total").notNull(),
+    rowsOk: integer("rows_ok").notNull().default(0),
+    rowsDup: integer("rows_dup").notNull().default(0),
+    rowsError: integer("rows_error").notNull().default(0),
+    rowsImported: integer("rows_imported").notNull().default(0),
+    createdAt: time("created_at").notNull().defaultNow(),
+    confirmedAt: time("confirmed_at"),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const ledgerImportRows = pgTable(
+  "ledger_import_rows",
+  {
+    siteId: uuid("site_id").notNull(),
+    importId: uuid("import_id").notNull(),
+    rowNo: integer("row_no").notNull(),
+    data: jsonb().$type<Record<string, string>>().notNull(),
+    parsed: jsonb(),
+    hash: text(),
+    outcome: text().notNull(),
+    error: text(),
+    warnings: jsonb().$type<string[]>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.importId, t.rowNo] })],
+);
+export const ledgerMappings = pgTable(
+  "ledger_mappings",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    name: text().notNull(),
+    target: text().notNull(),
+    mapping: jsonb().$type<Record<string, unknown>>().notNull(),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);

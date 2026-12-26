@@ -101,3 +101,21 @@ export function assertEntryQuota(used: number, limit: number) {
 export function assertPeriod(from: string, to: string) {
   assert(from <= to && periodDays(from, to) <= 3700, 400, "invalid_period");
 }
+
+/** Revenue and profit for each calendar month of each year that has entries
+    (oldest year first), and the month that sells best on average. */
+export function seasonality(sums: readonly (KindSum & { year: number; month: number })[]) {
+  const years = [...new Set(sums.map((s) => s.year))].sort((a, b) => a - b);
+  const cells = years.flatMap((year) =>
+    Array.from({ length: 12 }, (_, i) => {
+      const t = totalsFrom(sums.filter((s) => s.year === year && s.month === i + 1));
+      return { year, month: i + 1, revenue: t.revenue, profit: t.profit };
+    }),
+  );
+  const average = Array.from({ length: 12 }, (_, i) => {
+    const m = cells.filter((c) => c.month === i + 1);
+    return m.reduce((n, c) => n + c.revenue, 0) / Math.max(1, years.length);
+  });
+  const top = Math.max(...average);
+  return { years, cells, bestMonth: years.length && top > 0 ? average.indexOf(top) + 1 : null };
+}

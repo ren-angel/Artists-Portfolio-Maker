@@ -21,7 +21,9 @@ export type Summary = {
   to: string;
   today: string;
   historyStart: string | null;
-  reports: "basic" | "compare";
+  reports: "basic" | "compare" | "full";
+  /** Studio: revenue and profit per calendar month of the last five years. */
+  seasonality: { years: number[]; cells: { year: number; month: number; revenue: number; profit: number }[]; bestMonth: number | null } | null;
   totals: LedgerTotals;
   compare: { from: string; to: string; kind: "previous" | "year"; totals: LedgerTotals } | null;
   months: { month: string; totals: LedgerTotals }[];

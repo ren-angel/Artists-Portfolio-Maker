@@ -7,7 +7,7 @@ import { api } from "../../shared/lib/client";
 import { cn } from "../../shared/lib/cn";
 import { upload } from "../library/upload";
 import { card, ghostPill, inkPill, input, label, PageHeader } from "../../shared/ui/studio-kit";
-import { imageType, listZip, readEntry, type ZipEntry } from "./zip-reader";
+import { imageType, listZip, readEntry, type ZipEntry } from "../../shared/lib/zip-reader";
 
 /* Import a folder or ZIP as a draft gallery or project, and download the
    content export. Files go through the normal upload pipeline one by one;

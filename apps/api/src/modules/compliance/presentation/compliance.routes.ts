@@ -132,6 +132,15 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
                   from ledger_attachments where site_id=${s.id} order by captured_on`,
               )
             ).map((a) => ({ ...a, file: env.APP_ORIGIN + "/api/sites/" + s.id + "/ledger/attachments/" + a.id + "/file" })),
+            importMappings: await rows(
+              tx,
+              sql`select name,target,mapping,created_at as "createdAt" from ledger_mappings where site_id=${s.id} order by target,name`,
+            ),
+            imports: await rows(
+              tx,
+              sql`select target,source,file_name as "fileName",status,rows_total as "rowsTotal",rows_imported as "rowsImported",
+                created_at as "createdAt",confirmed_at as "confirmedAt" from ledger_imports where site_id=${s.id} order by created_at`,
+            ),
             visibility: await rows(tx, sql`select module,public from business_visibility where site_id=${s.id}`),
             reminderRules: await rows(
               tx,

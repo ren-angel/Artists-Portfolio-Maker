@@ -15,6 +15,7 @@ import { planOf } from "../../entitlements/index.ts";
 import { plannerEventFacts } from "../../planner/index.ts";
 import { recordSaleStock, reverseSaleStock, variantFacts } from "../../inventory/index.ts";
 import {
+  seasonality,
   assertEditable,
   assertEntryQuota,
   assertPeriod,
@@ -57,7 +58,7 @@ async function quota(tx: Tx, s: Site) {
   const plan = plans[await planOf(tx, s.owner_id)];
   const r = await first<{ n: number }>(
     tx,
-    sql`select count(*)::int n from ledger_entries where site_id=${s.id} and source<>'store'
+    sql`select count(*)::int n from ledger_entries where site_id=${s.id} and source='manual'
       and created_at > now() - interval '30 days'`,
   );
   return { used: r!.n, limit: plan.quotas.ledgerEntriesPerMonth };
@@ -85,7 +86,7 @@ const sums = (tx: Tx, where: SQL) =>
   );
 
 /** Sums per kind for each value of `key`, turned into totals. */
-async function grouped(tx: Tx, key: SQL, where: SQL) {
+export async function grouped(tx: Tx, key: SQL, where: SQL) {
   const r = await rows<KindSum & { key: string | null }>(
     tx,
     sql`select ${key} as key,l.kind,sum(l.amount)::float8 as amount,count(*)::int as count,coalesce(sum(l.quantity),0)::int as pieces
@@ -197,7 +198,7 @@ export function ledgerService(db: Database) {
               coalesce(sum(l.quantity),0)::int as pieces
             from ledger_entries l where ${current} and l.voided_at is null group by 1,l.kind`,
         );
-        const compare = period.compare && plan.features.reports === "compare" ? period.compare : undefined;
+        const compare = period.compare && plan.features.reports !== "basic" ? period.compare : undefined;
         const other = compare ? comparePeriod(start, end, compare) : null;
         const events = await grouped(tx, sql`l.event_id::text`, sql`${current} and l.event_id is not null`);
         const names = await rows<{ id: string; name: string }>(
@@ -225,10 +226,24 @@ export function ledgerService(db: Database) {
           sql`select l.category,sum(l.amount)::float8 as amount from ledger_entries l
             where ${current} and l.voided_at is null and l.kind in ('expense','fee') group by 1 order by 2 desc limit 8`,
         );
+        // Seasonality (Studio): each calendar month of the last five years,
+        // over the whole history the plan keeps, whatever the period.
+        const seasons =
+          plan.features.reports === "full"
+            ? await rows<KindSum & { year: number; month: number }>(
+                tx,
+                sql`select extract(year from l.occurred_on)::int as year,extract(month from l.occurred_on)::int as month,l.kind,
+                    sum(l.amount)::float8 as amount,count(*)::int as count,coalesce(sum(l.quantity),0)::int as pieces
+                  from ledger_entries l where l.site_id=${site} and l.voided_at is null
+                    and l.occurred_on between make_date(extract(year from ${day}::date)::int-4,1,1) and ${day}::date
+                  group by 1,2,l.kind`,
+              )
+            : null;
         return {
           from: start,
           to: end,
           today: day,
+          seasonality: seasons && seasonality(seasons),
           historyStart: historyStart(day, plan.quotas.historyMonths),
           reports: plan.features.reports,
           totals: totalsFrom(await sums(tx, current)),
@@ -247,7 +262,7 @@ export function ledgerService(db: Database) {
             name: p.name,
             revenue: p.revenue,
             pieces: p.pieces,
-            margin: plan.features.reports === "compare" && !p.missing ? p.revenue - p.cogs : null,
+            margin: plan.features.reports !== "basic" && !p.missing ? p.revenue - p.cogs : null,
           })),
         };
       });

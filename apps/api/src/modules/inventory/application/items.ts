@@ -328,3 +328,72 @@ async function kitLines(tx: Tx, site: string, event: string): Promise<KitLine[]>
   );
   return list.map(({ options, ...l }) => ({ ...l, variantLabel: variantLabel(options) }));
 }
+
+export type ImportedItem = {
+  name: string;
+  lowStockAt: number | null;
+  notes: string;
+  variants: { options: VariantOptions; sku: string; priceCents: number | null; costCents: number | null; stock: number }[];
+};
+
+/** Adds imported items (each with its variants and initial stock) with the
+    same quotas as the form. The caller holds the site lock (`owned`). A SKU
+    that is already taken is left blank instead of failing the import. */
+export async function importItems(tx: Tx, s: Site, items: ImportedItem[]) {
+  const q = await quotas(tx, s);
+  let count = await itemCount(tx, s.id);
+  const skus = new Set(
+    (await rows<{ sku: string }>(tx, sql`select lower(sku) sku from inventory_variants where site_id=${s.id} and sku<>''
+      union select lower(sku) from inventory_items where site_id=${s.id} and sku<>''`)).map((r) => r.sku),
+  );
+  for (const item of items) {
+    assertItemQuota(count++, q.inventoryItems);
+    assertVariantQuota(item.variants.length - 1, q.variantsPerItem);
+    const r = await first<{ id: string }>(
+      tx,
+      sql`insert into inventory_items(site_id,name,low_stock_at,notes) values(${s.id},${item.name},${item.lowStockAt},${item.notes}) returning id`,
+    );
+    for (const [i, v] of item.variants.entries()) {
+      const sku = v.sku && !skus.has(v.sku.toLowerCase()) ? v.sku : "";
+      if (sku) skus.add(sku.toLowerCase());
+      await insertVariant(tx, s.id, r!.id, { options: v.options, sku, priceCents: v.priceCents, costCents: v.costCents, initialStock: v.stock }, i);
+    }
+  }
+  return items.length;
+}
+
+/** Item names and taken SKUs, to skip what is already in stock. */
+export async function itemKeys(tx: Tx, site: string) {
+  const names = await rows<{ name: string }>(tx, sql`select name from inventory_items where site_id=${site}`);
+  const skus = await rows<{ sku: string }>(
+    tx,
+    sql`select sku from inventory_variants where site_id=${site} and sku<>'' union select sku from inventory_items where site_id=${site} and sku<>''`,
+  );
+  return { names: names.map((r) => r.name), skus: skus.map((r) => r.sku) };
+}
+
+/** Every variant with its item and balance, for spreadsheet exports. */
+export const itemsForExport = (tx: Tx, site: string) =>
+  rows<{ item: string; itemSku: string; options: VariantOptions; sku: string; priceCents: number | null; costCents: number | null;
+    stock: number; reserved: number; away: number; tracked: boolean; lowStockAt: number | null; archived: boolean; notes: string }>(
+    tx,
+    sql`select i.name item,i.sku "itemSku",v.options,v.sku,v.price_cents "priceCents",v.cost_cents "costCents",b.stock,b.reserved,b.away,
+        v.tracked,i.low_stock_at "lowStockAt",(i.archived_at is not null or v.archived_at is not null) archived,i.notes
+      from inventory_items i join inventory_variants v on (v.site_id,v.item_id)=(i.site_id,i.id)
+      join inventory_balances b on (b.site_id,b.variant_id)=(v.site_id,v.id)
+      where i.site_id=${site} order by lower(i.name),v.position`,
+  );
+
+/** Stock movements in a period (site days), for spreadsheet exports. */
+export const movementsForExport = (tx: Tx, site: string, zone: string, from: string, to: string) =>
+  rows<{ day: string; item: string; options: VariantOptions; kind: string; quantity: number; dStock: number; dAway: number;
+    event: string | null; note: string; actor: string }>(
+    tx,
+    sql`select (m.created_at at time zone ${zone})::date::text as day,i.name item,v.options,m.kind,m.quantity,m.d_stock "dStock",m.d_away "dAway",
+        e.name event,m.note,m.actor
+      from inventory_movements m join inventory_variants v on (v.site_id,v.id)=(m.site_id,m.variant_id)
+      join inventory_items i on (i.site_id,i.id)=(v.site_id,v.item_id)
+      left join planner_events e on (e.site_id,e.id)=(m.site_id,m.event_id)
+      where m.site_id=${site} and (m.created_at at time zone ${zone})::date between ${from}::date and ${to}::date
+      order by m.created_at,m.id`,
+  );

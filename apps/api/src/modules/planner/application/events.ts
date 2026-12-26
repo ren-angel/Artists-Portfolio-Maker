@@ -109,6 +109,49 @@ const log = (tx: Tx, site: string, id: string, from: EventStatus | null, to: Eve
   tx.execute(sql`insert into planner_status_log(site_id,event_id,from_status,to_status,actor)
     values(${site},${id},${from},${to},${actor})`);
 
+/** Inserts one event with the form rules (dates, hours, creation effects,
+    active quota). `q` is the running quota, updated in place. */
+async function insertEvent(tx: Tx, s: Site, day: string, input: z.infer<typeof plannerEventCreate>, q: { active: number; limit: number | null }) {
+  const { status, ...fields } = input;
+  const base = { ...emptyEventFields, ...fields, status };
+  const e = { ...base, ...creationEffects(status, base, day, Object.keys(fields)) };
+  assertEventDates(e);
+  assertEventHours(e);
+  if (isActive(e, day)) assertActiveQuota(q.active, q.limit);
+  const site = s.id;
+  const row = await first<{ id: string }>(
+    tx,
+    sql`insert into planner_events(site_id,name,organizer,city,address,starts_on,ends_on,start_time,end_time,
+        application_opens,application_closes,rules_url,rules_notes,application_url,contact,booth_size,
+        application_fee,booth_price,payment_status,paid_amount,paid_on,payment_due,status,result_notes,notes,tags,visibility)
+      values(${site},${e.name},${e.organizer},${e.city},${e.address},${e.startsOn},${e.endsOn},${e.startTime}::time,
+        ${e.endTime}::time,${e.applicationOpens},${e.applicationCloses},${e.rulesUrl},${e.rulesNotes},${e.applicationUrl},
+        ${e.contact},${e.boothSize},${e.applicationFee},${e.boothPrice},${e.paymentStatus},
+        ${e.paidAmount},${e.paidOn},${e.paymentDue},${status},${e.resultNotes},${e.notes},${tagArray(e.tags)},${e.visibility})
+      returning id`,
+  );
+  await log(tx, s.id, row!.id, null, status);
+  if (isActive(e, day)) q.active++;
+  return row!.id;
+}
+
+/** Adds imported events in order, with the same rules as the form. The
+    caller holds the site lock (`owned`). Returns how many were added. */
+export async function importEvents(tx: Tx, s: Site, inputs: unknown[]) {
+  const day = today(s);
+  const q = await quota(tx, s, day);
+  for (const input of inputs) await insertEvent(tx, s, day, plannerEventCreate.parse(input), q);
+  return inputs.length;
+}
+
+/** Name and first day of every event, to skip ones already planned. */
+export const eventKeys = (tx: Tx, site: string) =>
+  rows<{ name: string; startsOn: string | null }>(tx, sql`select name,starts_on::text as "startsOn" from planner_events where site_id=${site}`);
+
+/** Every event of a site, for spreadsheet exports. */
+export const eventsForExport = (tx: Tx, s: Site) =>
+  rows<PlannerEvent>(tx, sql`select ${columns(today(s))} from planner_events e where e.site_id=${s.id} order by e.starts_on nulls last,e.name`);
+
 export function plannerService(db: Database) {
   return {
     async list(user: string, site: string, f: EventFilter = {}) {
@@ -165,26 +208,8 @@ export function plannerService(db: Database) {
       return db.transaction(async (tx) => {
         const s = await owned(tx, site, user);
         const day = today(s);
-        const { status, ...fields } = input;
-        const base = { ...emptyEventFields, ...fields, status };
-        const e = { ...base, ...creationEffects(status, base, day, Object.keys(fields)) };
-        assertEventDates(e);
-        assertEventHours(e);
-        const q = await quota(tx, s, day);
-        if (isActive(e, day)) assertActiveQuota(q.active, q.limit);
-        const row = await first<{ id: string }>(
-          tx,
-          sql`insert into planner_events(site_id,name,organizer,city,address,starts_on,ends_on,start_time,end_time,
-              application_opens,application_closes,rules_url,rules_notes,application_url,contact,booth_size,
-              application_fee,booth_price,payment_status,paid_amount,paid_on,payment_due,status,result_notes,notes,tags,visibility)
-            values(${site},${e.name},${e.organizer},${e.city},${e.address},${e.startsOn},${e.endsOn},${e.startTime}::time,
-              ${e.endTime}::time,${e.applicationOpens},${e.applicationCloses},${e.rulesUrl},${e.rulesNotes},${e.applicationUrl},
-              ${e.contact},${e.boothSize},${e.applicationFee},${e.boothPrice},${e.paymentStatus},
-              ${e.paidAmount},${e.paidOn},${e.paymentDue},${status},${e.resultNotes},${e.notes},${tagArray(e.tags)},${e.visibility})
-            returning id`,
-        );
-        await log(tx, site, row!.id, null, status);
-        return load(tx, site, row!.id, day);
+        const id = await insertEvent(tx, s, day, input, await quota(tx, s, day));
+        return load(tx, site, id, day);
       });
     },
 

@@ -7,6 +7,7 @@ import { pruneAnalytics } from "../modules/analytics/index.ts";
 import { pruneNotices, pruneOutbox } from "../modules/notifications/index.ts";
 import { expireImports } from "../modules/migration/index.ts";
 import { attendPastEvents } from "../modules/planner/index.ts";
+import { expireLedgerImports } from "../modules/ledger/index.ts";
 import { tick } from "./scheduler.ts";
 
 /* Hourly maintenance (`pnpm cleanup`). Each step is independent so one
@@ -25,6 +26,7 @@ try {
     ["domains", () => recheckDomains(db, env)],
     ["analytics", () => pruneAnalytics(db, env)],
     ["imports", () => expireImports(db)],
+    ["ledger-imports", () => expireLedgerImports(db)],
     ["outbox", () => pruneOutbox(db)],
     ["notices", () => pruneNotices(db)],
     ["planner", () => attendPastEvents(db)],

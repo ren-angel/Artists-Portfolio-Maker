@@ -17,7 +17,7 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 **Convenções a seguir:**
 - Bounded contexts com acesso entre módulos só pelo `index.ts`.
 - `owned(tx, site, user)` no início de todo caso de uso com site.
-- Zod em `packages/shared` e migrations versionadas (a próxima é `0021`).
+- Zod em `packages/shared` e migrations versionadas (a próxima é `0022`).
 - `Fault`/`assert` para erros.
 - Textos em PT-BR e EN (`copy.ts`).
 - Dinheiro em centavos inteiros.
@@ -31,9 +31,10 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 | 1. Eventos e editais | **concluída e revisada em 25/12/2026** | Detalhes abaixo, incluindo o complemento da 0017 |
 | 2. Lembretes e iCal | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Sem migration nova. Correções da revisão incluídas |
 | 3. Vendas, despesas, painel e anexos | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migrations 0018 e 0019 |
-| 4. Estoque | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo. Migration 0020. Sem commit |
-| 5. Importação e exportação | próxima | A migration é a `0021` (tabelas de importação do ledger) |
-| 6–10 | pendentes | |
+| 4. Estoque | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migration 0020 |
+| 5. Importação e exportação | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo. Migration 0021. Inclui sazonalidade e relatório do Studio. Sem commit |
+| 6. Blocos públicos e visibilidade | próxima | A próxima migration é a `0022` |
+| 7–10 | pendentes | |
 
 **O que a Fase 0 fez:**
 - `ZipWriter` movido para `apps/api/src/platform/zip.ts`. O `migration` reexporta.
@@ -238,6 +239,58 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 - Os visuais não foram rodados: só há referências `*-linux.png`.
 - Não foram rodados `test:sql`/`test` dentro do container.
 - Conferido por captura de tela: lista de estoque, diálogo do item e conferência do kit no evento.
+
+**O que a Fase 5 fez:**
+- **Migration `0021_ledger_imports.sql`:** `ledger_imports` (alvo `entries|events|items`, origem `csv|xlsx|notion`, mapeamento, status `planned|staged|confirmed|expired`, prazo, contagens), `ledger_import_rows` (célula por campo, registro validado, chave de deduplicação, resultado, erro e `warnings`), `ledger_mappings` (único por nome e alvo) e a FK composta `ledger_entries.import_id` com `on delete set null (import_id)`.
+- **`packages/shared/src/tabular.ts`**, usado pelo navegador para a prévia e pelo servidor para validar de novo:
+  - CSV RFC 4180 (detecta `,`, `;` ou tab; BOM; aspas; quebras de linha dentro de células) e cabeçalhos em branco ou repetidos;
+  - dinheiro brasileiro e internacional (`R$ 1.234,56`, `1,234.56`, `1.600` = 1600, `(12,00)` negativo);
+  - datas `dd/mm/aaaa` (ou `mm/dd`), ISO, número de série do Excel, nomes de mês em português e inglês e os intervalos do Notion com horário ("14 de junho de 2026 10:00 (BRT) → 18:00");
+  - campos por alvo, sugestão de coluna por cabeçalho (também os do próprio export), sugestão de valor ("Aceita e pago" → pago, "Não Aplicado" → não me inscrevi), validação por linha e a chave de deduplicação;
+  - CSV de saída com BOM, e texto que começaria uma fórmula (`=`, `+`, `-`, `@`) recebe um apóstrofo.
+- **Fluxo planejar → staged → confirmar** (`ledger/application/imports.ts`):
+  - `POST /sites/:site/ledger/imports` → `POST …/:id/rows` (lotes de 500, em ordem) → `GET …/:id?outcome=` (prévia) → `POST …/:id/confirm` | `DELETE`; `GET …/imports` lista as últimas.
+  - A confirmação grava tudo numa transação. Lançamentos usam `source='import'` e `source_key` único; eventos passam pela mesma regra do formulário (`importEvents` do `planner`, com datas, horários, efeitos do status e cota de ativos); itens passam por `importItems` do `inventory` (linhas com o mesmo nome viram variantes de um item, com estoque inicial como entrada, e cotas de itens e variantes).
+  - Nome de evento numa linha de lançamento é ligado ao evento do planner de mesmo nome; sem par, o nome vai para a descrição.
+  - Duplicados: lançamentos pelo registro inteiro, numerado quando há linhas iguais no arquivo (duas vendas iguais no mesmo dia entram; reimportar o arquivo não duplica); eventos por nome e primeiro dia; itens pelo nome já existente no estoque.
+  - Importações não confirmadas expiram em 2 h sem atividade; a manutenção horária (`expireLedgerImports`) apaga as linhas delas e as das confirmadas depois de um dia. No máximo 5 abertas por site.
+- **Mapeamentos salvos:** `GET|POST|DELETE /sites/:site/ledger/mappings` (salvar com o mesmo nome substitui). O `GET` também diz o que o plano permite, para o navegador avisar antes de enviar.
+- **Exportação:** `GET /sites/:site/ledger/export?dataset=entries|events|items|movements|report&format=csv|xlsx&from&to&lang`. Cabeçalhos com os nomes dos campos da importação, então um arquivo exportado se mapeia sozinho quando importado de volta. CSV em português usa `;` e vírgula decimal. `platform/xlsx.ts` escreve XLSX sem dependência (uma aba, datas reais, dinheiro com duas casas, cabeçalho em negrito e congelado), sobre o `ZipWriter`.
+- **Relatórios do Studio** (adiados da Fase 3): `reports` ganhou o nível `full`. O resumo traz `seasonality` (receita e lucro por mês do calendário dos últimos cinco anos e o mês que mais vende em média) e o export `report` (totais, meses, eventos com lucro detalhado, canais, produtos e categorias de custo).
+- **Planos:** `spreadsheets` (`csv` no Grátis; `all` = XLSX, Notion e mapeamentos nos pagos), `importRows` 500/5.000/50.000 e `savedMappings` 0/10/50.
+- **Export LGPD:** `business.importMappings` e `business.imports` (histórico sem as linhas).
+- **Web** (`features/spreadsheets`):
+  - `read-file.ts` lê no navegador CSV (UTF-8 ou Windows-1252), XLSX (primeira aba, strings compartilhadas, texto inline, números; frações com vírgula decimal para não virarem milhar) e ZIP do Notion (prefere o `_all.csv`, aceita um ZIP dentro do outro). `zip-reader.ts` foi para `shared/lib`.
+  - `ImportDialog`: arquivo → colunas (sugestões, "deixar de fora", primeiro valor, colunas não importadas, valores de status/tipo/canal, ordem das datas, padrões, prévia ao vivo, mapeamentos salvos) → revisão do servidor (para importar, já existem, com erro, célula de fora, com as linhas) → confirmação.
+  - `ExportMenu` (CSV sempre; XLSX desabilitado com aviso no Grátis; período opcional).
+  - Botões Importar/Exportar em Vendas e métricas, Eventos e Estoque; no Painel, o export do relatório e o cartão "Sazonalidade" (Studio), com aviso discreto nos outros planos.
+- **Testes:**
+  - `tests/tabular.test.ts` (6 casos, entra no `test:unit`), incluindo XLSX escrito pela API e lido pelo leitor do navegador;
+  - um bloco novo em `tests/database.sql`;
+  - `tests/spreadsheets.test.ts` (4 casos, incluindo a planilha real do Notion em `docs/`);
+  - `tests/browser/spreadsheets.spec.ts`.
+
+**Desvios e decisões da Fase 5 (para revisão):**
+- **Célula no lugar errado vira aviso, não erro.** A nota da Fase 1 pedia erro por linha para "1600" em contato e "Hotel Nikkey" em tamanho da mesa. Fiz diferente: a célula opcional que não é do tipo certo fica de fora, a linha entra, e a revisão mostra "célula de fora" com o campo. Campo obrigatório ilegível (nome, data, valor) continua sendo erro da linha.
+- **Importação não gasta a cota mensal de lançamentos.** Com a cota contando importados, o Grátis (150 por 30 dias) nunca usaria as 500 linhas por importação da §8. A cota passou a contar só `source='manual'`; a importação tem o próprio limite de linhas. Eventos e itens importados continuam respeitando as cotas de ativos e de estoque.
+- **Lançamentos importados não ligam produto** (nem mexem no estoque): histórico antigo baixaria o estoque de hoje. O nome do evento é ligado; o produto fica na descrição.
+- **Itens existentes não ganham variantes pela importação:** um item com o mesmo nome marca a linha como "já existe". Variantes novas de um item existente são adicionadas na tela do item.
+- **SKU já usado fica em branco** em vez de falhar a importação inteira (a revisão avisa).
+- **Valor desconhecido de status** usa o status padrão com aviso; tipo de lançamento desconhecido é erro.
+- **A exportação ignora o limite de histórico do painel** (12 meses no Grátis): os dados são do artista, e a §8 diz "CSV sempre, em qualquer volume".
+- **Sazonalidade e relatório** vieram para esta fase, como a Fase 3 registrou. O relatório é uma aba só, com uma coluna "Seção", porque o escritor XLSX tem uma aba.
+- **Linhas guardadas no servidor:** as células mapeadas ficam em `ledger_import_rows` até a expiração (2 h sem confirmar, ou um dia depois de confirmar) para a revisão; depois só ficam as contagens.
+
+**Resultados da Fase 5 (25/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate`;
+  - `pnpm test:sql` (6 blocos);
+  - `pnpm test:unit` (84/84);
+  - `pnpm test` (124/124).
+- E2E contra o compose passam todas as specs funcionais (16 testes): `spreadsheets`, `inventory`, `ledger`, `planner`, `planner-reminders`, `studio-sections`, `creator-tools`, `artist`, `billing`, `creative` e `marketing`. Rodei `docker compose restart api` entre os lotes por causa do limite de cadastro.
+- O XLSX gerado foi aberto pelo `openpyxl` num container Python descartável, sem avisos (data real, formato de dinheiro, cabeçalho em negrito e congelado). Não foi aberto no Excel nem no LibreOffice.
+- Os visuais não foram rodados: só há referências `*-linux.png`. Não foram rodados `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: colunas e valores da importação, revisão (desktop e celular) e o cartão de sazonalidade. As capturas mostraram dois defeitos, já corrigidos: o texto original dos valores de status sumia (largura do select) e "Não Aplicado" era sugerido como "Inscrito".
 
 **Ambiente:**
 - O Docker roda **dentro do WSL `Ubuntu`**. Não está no PATH do Windows e não há Docker Desktop.

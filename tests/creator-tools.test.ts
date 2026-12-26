@@ -33,7 +33,7 @@ import { ZipWriter, contentDocument } from "../apps/api/src/modules/migration/in
 import { importSlug } from "../apps/api/src/modules/portfolio/index.ts";
 import { spliceChapter } from "../apps/api/src/modules/portfolio/application/releases.ts";
 import { open, seal, hashSharePassword, verifySharePassword } from "../apps/api/src/platform/crypto.ts";
-import { listZip, readEntry } from "../apps/web/features/migration/zip-reader.ts";
+import { listZip, readEntry } from "../apps/web/shared/lib/zip-reader.ts";
 
 /* Pure rules behind commission requests, chapter scheduling, the Mail Club,
    client access and imports. No database or network. */

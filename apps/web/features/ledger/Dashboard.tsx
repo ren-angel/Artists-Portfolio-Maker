@@ -7,6 +7,8 @@ import { message, type Lang } from "../../shared/lib/copy";
 import { cn } from "../../shared/lib/cn";
 import { card, EmptyStudio, inkPill, PageHeader } from "../../shared/ui/studio-kit";
 import { MonthChart } from "./MonthChart";
+import { Seasonality } from "./Seasonality";
+import { ExportMenu } from "../spreadsheets/ExportMenu";
 import { browserToday, channelName, formatCents, formatDay, openStudio, type Summary } from "./model";
 
 /* Business → Dashboard: revenue, costs, profit and average sale for a
@@ -141,9 +143,12 @@ export function Dashboard({ l, site, onQuick, onUpgrade }: { l: Lang; site: stri
           "O que você vendeu e gastou, a partir dos lançamentos em Vendas e métricas. Os valores são os que você registrou.",
         )}
         actions={
-          <button type="button" className={inkPill} onClick={onQuick}>
-            <Zap className="h-3.5 w-3.5" /> {tr("Quick entry", "Lançamento rápido")}
-          </button>
+          <>
+            {data?.reports === "full" && <ExportMenu l={l} site={site} datasets={["report", "entries"]} />}
+            <button type="button" className={inkPill} onClick={onQuick}>
+              <Zap className="h-3.5 w-3.5" /> {tr("Quick entry", "Lançamento rápido")}
+            </button>
+          </>
         }
       />
 
@@ -269,6 +274,16 @@ export function Dashboard({ l, site, onQuick, onUpgrade }: { l: Lang; site: stri
 
           <Totals l={l} t={t} />
         </>
+      )}
+
+      {data?.seasonality && <Seasonality l={l} data={data.seasonality} />}
+      {data && data.reports !== "full" && (
+        <p className="text-[11.5px] text-ink/55">
+          {tr("Seasonality and the report export come with Studio.", "Sazonalidade e exportação de relatório vêm com o Studio.")}{" "}
+          <button type="button" className="underline underline-offset-2" onClick={onUpgrade}>
+            {tr("See plans", "Ver planos")}
+          </button>
+        </p>
       )}
 
       {low.length > 0 && (

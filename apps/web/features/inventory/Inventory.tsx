@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Package, Plus, Search } from "lucide-react";
+import { Package, Plus, Search, Upload } from "lucide-react";
 import type { Art, InventoryItem } from "@doodallery/shared";
 import { api } from "../../shared/lib/client";
 import { message, type Lang } from "../../shared/lib/copy";
 import { cn } from "../../shared/lib/cn";
 import { card, EmptyStudio, ghostPill, inkPill, input, label, PageHeader } from "../../shared/ui/studio-kit";
 import { ItemDetail } from "./ItemDetail";
+import { ImportDialog } from "../spreadsheets/ImportDialog";
+import { ExportMenu } from "../spreadsheets/ExportMenu";
 import { badgeLabel, badgeTone, formatCents, parseCents, type ItemList, type ProductPage } from "./model";
 
 /* Business → Stock: items and their variants, what is at home, out at fairs
@@ -24,6 +26,7 @@ export function Inventory({ l, site, artworks, products, onUpgrade }: { l: Lang;
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(() => {
     const p = new URLSearchParams({ ...(q.trim() && { q: q.trim() }), ...(low && { low: "1" }), ...(archived && { archived: "1" }) });
@@ -89,12 +92,17 @@ export function Inventory({ l, site, artworks, products, onUpgrade }: { l: Lang;
                 {tr(`${data.quota.used} of ${data.quota.limit} items`, `${data.quota.used} de ${data.quota.limit} itens`)}
               </span>
             )}
+            <button type="button" className={ghostPill} onClick={() => setImporting(true)}>
+              <Upload className="h-3.5 w-3.5" /> {tr("Import", "Importar")}
+            </button>
+            <ExportMenu l={l} site={site} datasets={["items", "movements"]} />
             <button type="button" className={inkPill} disabled={!!full} onClick={() => setAdding(true)} aria-expanded={adding}>
               <Plus className="h-3.5 w-3.5" /> {tr("New item", "Novo item")}
             </button>
           </>
         }
       />
+      {importing && <ImportDialog l={l} site={site} target="items" onClose={() => setImporting(false)} onDone={() => void load()} onUpgrade={onUpgrade} />}
       {full && (
         <p className="rounded-xl bg-butter/40 px-4 py-3 text-[12.5px] text-ink/75">
           {message(l, "item_limit")}{" "}

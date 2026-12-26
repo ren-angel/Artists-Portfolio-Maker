@@ -20,6 +20,7 @@
 @source "../../features/planner";
 @source "../../features/ledger";
 @source "../../features/inventory";
+@source "../../features/spreadsheets";
 @source "../../app/subscriptions";
 @source "../../features/analytics";
 @source "../../features/domains";

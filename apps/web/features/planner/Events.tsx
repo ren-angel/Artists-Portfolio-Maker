@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, type FormEvent } from "react";
-import { BellRing, CalendarDays, Columns3, History, Plus, Search, Table2 } from "lucide-react";
+import { BellRing, CalendarDays, Columns3, History, Plus, Search, Table2, Upload } from "lucide-react";
 import { eventStatuses, type Art, type EventStatus } from "@doodallery/shared";
 import { message, type Lang } from "../../shared/lib/copy";
 import { cn } from "../../shared/lib/cn";
@@ -14,6 +14,8 @@ import { EventDetail } from "./EventDetail";
 import { PastEvents } from "./PastEvents";
 import { ReminderRules } from "./ReminderRules";
 import { CalendarFeeds } from "./CalendarFeeds";
+import { ImportDialog } from "../spreadsheets/ImportDialog";
+import { ExportMenu } from "../spreadsheets/ExportMenu";
 
 /* Business → Events: fairs, markets and open calls in a sheet, a Kanban by
    status, a calendar and the record of past fairs. Everything here is
@@ -41,6 +43,7 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
   };
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const store = useEvents(site, query);
   const { data, error } = store;
   const [knownTags, setKnownTags] = useState<string[]>([]);
@@ -98,6 +101,10 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
                   : tr(`${quota.active} of ${quota.limit} active`, `${quota.active} de ${quota.limit} ativos`)}
               </span>
             )}
+            <button type="button" className={ghostPill} onClick={() => setImporting(true)}>
+              <Upload className="h-3.5 w-3.5" /> {tr("Import", "Importar")}
+            </button>
+            <ExportMenu l={l} site={site} datasets={["events"]} />
             <button type="button" className={inkPill} onClick={() => setAdding((a) => !a)} aria-expanded={adding}>
               <Plus className="h-3.5 w-3.5" /> {tr("New event", "Novo evento")}
             </button>
@@ -105,6 +112,7 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
         }
       />
 
+      {importing && <ImportDialog l={l} site={site} target="events" onClose={() => setImporting(false)} onDone={() => void store.load()} onUpgrade={onUpgrade} />}
       {(error === "event_limit" || (adding && full)) && (
         <p role="alert" className="rounded-xl bg-butter/40 px-4 py-3 text-[12.5px] text-ink/75">
           {message(l, "event_limit")}{" "}

@@ -441,3 +441,65 @@ BEGIN
  IF (SELECT count(*) FROM inventory_items WHERE site_id=other)<>2 THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
 END $$;
 ROLLBACK;
+
+-- Phase 5: spreadsheet imports. Rows belong to their import (and tenant),
+-- imported entries keep their key unique and lose the link when the import
+-- is gone, mappings are unique by name per target, and deleting the account
+-- removes everything.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+ s uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+ home uuid := gen_random_uuid(); other_home uuid := gen_random_uuid();
+ imp uuid; theirs uuid;
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture'),(v,v||'@example.test','B','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'m-'||s,'Sheets',home),(other,v,'m-'||other,'Other',other_home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]'),(other,other_home,'Home','home',1,true,'[]');
+ INSERT INTO ledger_imports(site_id,target,source,mapping,rows_total) VALUES(s,'entries','csv','{"columns":{}}',2) RETURNING id INTO imp;
+ INSERT INTO ledger_imports(site_id,target,source,mapping,rows_total) VALUES(other,'entries','csv','{"columns":{}}',1) RETURNING id INTO theirs;
+ INSERT INTO ledger_import_rows(site_id,import_id,row_no,data,outcome) VALUES(s,imp,1,'{}','ok');
+ BEGIN
+   INSERT INTO ledger_import_rows(site_id,import_id,row_no,data,outcome) VALUES(s,theirs,1,'{}','ok');
+   RAISE EXCEPTION 'row attached to another tenant import';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_imports(site_id,target,source,mapping,rows_total) VALUES(s,'orders','csv','{}',1);
+   RAISE EXCEPTION 'unknown target accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_import_rows(site_id,import_id,row_no,data,outcome,warnings) VALUES(s,imp,2,'{}','ok','{}');
+   RAISE EXCEPTION 'warnings must be an array';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source,source_key,import_id) VALUES(s,'sale','2026-03-05',100,'import','import:abc:1',imp);
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source,source_key) VALUES(s,'sale','2026-03-05',100,'import','import:abc:1');
+   RAISE EXCEPTION 'duplicate import key accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source,import_id) VALUES(other,'sale','2026-03-05',100,'import',imp);
+   RAISE EXCEPTION 'cross-tenant import link accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ DELETE FROM ledger_imports WHERE site_id=s AND id=imp;
+ IF EXISTS(SELECT FROM ledger_import_rows WHERE site_id=s) THEN RAISE EXCEPTION 'rows kept after import deleted'; END IF;
+ IF NOT EXISTS(SELECT FROM ledger_entries WHERE site_id=s AND source_key='import:abc:1' AND import_id IS NULL) THEN RAISE EXCEPTION 'imported entry lost or still linked'; END IF;
+ INSERT INTO ledger_mappings(site_id,name,target,mapping) VALUES(s,'Notion','events','{"columns":{}}'),(s,'Notion','items','{"columns":{}}');
+ BEGIN
+   INSERT INTO ledger_mappings(site_id,name,target,mapping) VALUES(s,'Notion','events','{"columns":{}}');
+   RAISE EXCEPTION 'duplicate mapping name accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ DELETE FROM users WHERE id=u;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM ledger_imports WHERE site_id=s) OR EXISTS(SELECT FROM ledger_mappings WHERE site_id=s) OR EXISTS(SELECT FROM ledger_entries WHERE site_id=s) THEN
+   RAISE EXCEPTION 'incomplete import deletion';
+ END IF;
+ IF NOT EXISTS(SELECT FROM ledger_imports WHERE site_id=other) THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
+END $$;
+ROLLBACK;

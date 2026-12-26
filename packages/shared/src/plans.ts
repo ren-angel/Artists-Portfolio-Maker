@@ -29,8 +29,9 @@ export type Features = {
   /** Planner reminders may also go by email (the free plan gets them in the app). */
   emailReminders: boolean;
   /** basic: totals, monthly series and rankings. compare: also against the
-      previous period and the same period a year before. */
-  reports: "basic" | "compare";
+      previous period and the same period a year before, and product margin.
+      full: also seasonality and the report export. */
+  reports: "basic" | "compare" | "full";
   /** Public iCal feed of the events the artist is going to. */
   publicCalendar: boolean;
   /** basic: template, palette, typeface, navigation. more: shape, shadow,
@@ -38,6 +39,8 @@ export type Features = {
       and section background images. */
   appearance: "basic" | "more" | "advanced";
   analytics: "basic" | "advanced";
+  /** csv: import and export CSV. all: also XLSX, Notion ZIP and saved mappings. */
+  spreadsheets: "csv" | "all";
 };
 /** Volume quotas for the audience and client tools. The API enforces them. */
 export type Quotas = {
@@ -57,7 +60,8 @@ export type Quotas = {
   reminderRules: number;
   /** Unrevoked iCal feeds per site. */
   calendarFeeds: number;
-  /** Manual and imported ledger entries added per rolling 30 days. */
+  /** Ledger entries typed in per rolling 30 days. Imported history does not
+      count here; an import is bounded by `importRows` instead. */
   ledgerEntriesPerMonth: number;
   /** Metric screenshots kept per site (their bytes also count in storage). */
   ledgerAttachments: number;
@@ -67,6 +71,10 @@ export type Quotas = {
   inventoryItems: number;
   /** Variants per item that are not archived. */
   variantsPerItem: number;
+  /** Rows per spreadsheet import. */
+  importRows: number;
+  /** Saved column mappings per site (0 on plans without them). */
+  savedMappings: number;
 };
 export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features; quotas: Quotas };
 export type Price = { amount: number; currency: string };
@@ -78,22 +86,22 @@ export const plans: Record<PlanId, Plan> = {
     id: "free",
     rank: 0,
     limits: { sites: 1, pages: 5, artworks: 50, storage: 200 * MB, upload: 12 * MB },
-    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, emailReminders: false, publicCalendar: false, reports: "basic", appearance: "basic", analytics: "basic" },
-    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15, reminderRules: 4, calendarFeeds: 1, ledgerEntriesPerMonth: 150, ledgerAttachments: 20, historyMonths: 12, inventoryItems: 30, variantsPerItem: 3 },
+    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, emailReminders: false, publicCalendar: false, reports: "basic", appearance: "basic", analytics: "basic", spreadsheets: "csv" },
+    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15, reminderRules: 4, calendarFeeds: 1, ledgerEntriesPerMonth: 150, ledgerAttachments: 20, historyMonths: 12, inventoryItems: 30, variantsPerItem: 3, importRows: 500, savedMappings: 0 },
   },
   artist: {
     id: "artist",
     rank: 1,
     limits: { sites: 1, pages: 15, artworks: 350, storage: 2048 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "more", analytics: "basic" },
-    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150, reminderRules: 10, calendarFeeds: 3, ledgerEntriesPerMonth: 2000, ledgerAttachments: 200, historyMonths: null, inventoryItems: 300, variantsPerItem: 20 },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "more", analytics: "basic", spreadsheets: "all" },
+    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150, reminderRules: 10, calendarFeeds: 3, ledgerEntriesPerMonth: 2000, ledgerAttachments: 200, historyMonths: null, inventoryItems: 300, variantsPerItem: 20, importRows: 5000, savedMappings: 10 },
   },
   studio: {
     id: "studio",
     rank: 2,
     limits: { sites: 1, pages: 30, artworks: 1500, storage: 10240 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "advanced", analytics: "advanced" },
-    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null, reminderRules: 30, calendarFeeds: 10, ledgerEntriesPerMonth: 20000, ledgerAttachments: 2000, historyMonths: null, inventoryItems: 3000, variantsPerItem: 100 },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "full", appearance: "advanced", analytics: "advanced", spreadsheets: "all" },
+    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null, reminderRules: 30, calendarFeeds: 10, ledgerEntriesPerMonth: 20000, ledgerAttachments: 2000, historyMonths: null, inventoryItems: 3000, variantsPerItem: 100, importRows: 50000, savedMappings: 50 },
   },
 };
 

@@ -22,7 +22,7 @@ The code is organized by product capability (bounded context), not by file type.
 | Audience | `audience` | `features/audience`, `app/subscriptions` | Series follows and the Mail Club: double opt-in, unsubscribe and one-click unsubscribe, test sends, newsletters, chapter notices |
 | Notifications | `notifications` | - (the notices UI arrives with reminders) | Transactional outbox (`mail_outbox`): idempotent enqueue by dedupe key, claimed delivery with retry and backoff; in-app notices (`app_notices`) with read state |
 | Business Planner | `planner` | `features/planner` | Fairs, events and open calls (`planner_*`), the status graph, photos picked from the library, the active-event quota, the site time zone, per-module public visibility, reminder rules (the minute job turns them into notices and, on paid plans, email) and iCal (event download and revocable feed addresses at `/calendar/<token>.ics`). Named `planner` because `events` is the account activity log |
-| Business Ledger | `ledger` | `features/ledger` | Sales, expenses, fees and refunds (`ledger_entries`, cents; store entries immutable by trigger), the 30-day entry quota, dashboard aggregates (period comparison on paid plans, Free history limit, products with margin), the result per planner event with one-click booth and fee expenses, metric screenshots kept as private files, and sales that name a product (they move stock through `inventory`) |
+| Business Ledger | `ledger` | `features/ledger` | Sales, expenses, fees and refunds (`ledger_entries`, cents; store entries immutable by trigger), the 30-day entry quota, dashboard aggregates (period comparison on paid plans, Free history limit, products with margin), the result per planner event with one-click booth and fee expenses, metric screenshots kept as private files, sales that name a product (they move stock through `inventory`), spreadsheet imports of entries, events and stock (plan → staged rows → confirm; events and items are written through `planner` and `inventory`), saved column mappings, CSV/XLSX exports, and the Studio seasonality and report |
 | Inventory | `inventory` | `features/inventory` | Items and variants, stock that changes only through append-only movements (balances written only by a database trigger, never negative), fair kits sent to a planner event and checked back in, low-stock notices, links to a product page and a library artwork, and the public stock badge setting |
 | Client Access | `access` | `features/sharing`, `entities/portfolio/LockScreen.tsx` | Password protection and revocable private links for pages and galleries, sealed grants, the same check for their images |
 | Migration | `migration` | `features/migration` | Folder/ZIP import planning (quotas, formats, safe paths), staged imports and cleanup, content export as ZIP |
@@ -72,7 +72,7 @@ Identity needs two things from other contexts (stop billing before deletion, rel
 main.ts                 process entry
 app.ts                  composition root: adapters + route registration
 jobs/maintenance.ts     hourly job (`pnpm cleanup`)
-platform/               config.ts, errors.ts (Fault/assert), crypto.ts, http.ts
+platform/               config.ts, errors.ts (Fault/assert), crypto.ts, http.ts, zip.ts, xlsx.ts
 modules/<context>/
   index.ts              the context's public API - the only file other modules import
   domain/               pure rules and invariants (no Fastify, SQL, storage, network)
@@ -92,6 +92,7 @@ Examples of rules that moved out of route handlers into `domain/`:
 - `planner/domain/reminders.ts`: which date each reminder is about, its local day at 09:00, the dedupe key that re-arms on a date change, and the closest-rule-only catch-up (the minute job runs its SQL twin).
 - `planner/domain/ical.ts`: RFC 5545 output with whole days, UTC hours repeated daily, stable UIDs, escaping and 75-octet folding.
 - `ledger/domain/aggregates.ts`: revenue, cost, profit and average sale from per-kind sums, the comparison period (previous or a year before), the Free history start, gap-free months, and the locked-entry, quota and period rules.
+- `ledger/domain/imports.ts`: what each plan imports (formats, rows, open imports), rows arriving in order, and stock rows grouped into items with variants. Parsing, validation and deduplication keys live in `packages/shared/src/tabular.ts`, shared with the browser preview.
 - `inventory/domain/movements.ts`: the fixed effect of each movement kind on stock, reserved and away (mirrored by a SQL check), the never-negative rule, stock badges, the one-time low-stock crossing, recounts and the kit check-in sum.
 
 Plan definitions, the subscription state machine, the draft contract, block allowlist and the publication filter live in `@doodallery/shared` because both apps use them.

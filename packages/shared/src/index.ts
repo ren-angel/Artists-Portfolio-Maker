@@ -13,6 +13,7 @@ export * from "./imports.ts";
 export * from "./planner.ts";
 export * from "./ledger.ts";
 export * from "./inventory.ts";
+export * from "./tabular.ts";
 
 export const templateNames = [
   "gallery",
