@@ -101,7 +101,53 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
           // Business planner (0015): events, their status history and settings.
           business: {
             timeZone: s.time_zone,
+            // Ledger (0019). Screenshot files are downloaded from the address listed with each one.
+            ledger: await rows(
+              tx,
+              sql`select id,kind,occurred_on::text as "occurredOn",amount,currency,quantity,channel,event_id as "eventId",
+                description,category,source,source_key as "sourceKey",item_id as "itemId",variant_id as "variantId",created_at as "createdAt"
+                from ledger_entries where site_id=${s.id} order by occurred_on,created_at`,
+            ),
+            // Inventory (0020): items with their variants and current balances, and every movement.
+            inventory: await rows(
+              tx,
+              sql`select i.id,i.name,i.sku,i.page_id as "pageId",i.art_id as "artId",i.low_stock_at as "lowStockAt",
+                i.stock_visibility as "stockVisibility",i.notes,i.archived_at as "archivedAt",
+                coalesce((select jsonb_agg(jsonb_build_object('id',v.id,'options',v.options,'sku',v.sku,'costCents',v.cost_cents,
+                  'priceCents',v.price_cents,'tracked',v.tracked,'archivedAt',v.archived_at,'stock',b.stock,'reserved',b.reserved,'away',b.away)
+                  order by v.position) from inventory_variants v join inventory_balances b on (b.site_id,b.variant_id)=(v.site_id,v.id)
+                  where v.site_id=i.site_id and v.item_id=i.id),'[]') as variants
+                from inventory_items i where i.site_id=${s.id} order by i.created_at`,
+            ),
+            stockMovements: await rows(
+              tx,
+              sql`select id,variant_id as "variantId",kind,quantity,d_stock as "dStock",d_reserved as "dReserved",d_away as "dAway",
+                event_id as "eventId",ledger_entry_id as "ledgerEntryId",note,actor,created_at as "createdAt"
+                from inventory_movements where site_id=${s.id} order by created_at`,
+            ),
+            metricAttachments: (
+              await rows<{ id: string }>(
+                tx,
+                sql`select id,platform,captured_on::text as "capturedOn",caption,figures,event_id as "eventId",created_at as "createdAt"
+                  from ledger_attachments where site_id=${s.id} order by captured_on`,
+              )
+            ).map((a) => ({ ...a, file: env.APP_ORIGIN + "/api/sites/" + s.id + "/ledger/attachments/" + a.id + "/file" })),
             visibility: await rows(tx, sql`select module,public from business_visibility where site_id=${s.id}`),
+            reminderRules: await rows(
+              tx,
+              sql`select kind,offset_days as "offsetDays",channel,enabled from reminder_rules where site_id=${s.id} order by kind,offset_days`,
+            ),
+            // Feed addresses are secrets and are not stored; only their settings are.
+            calendarFeeds: await rows(
+              tx,
+              sql`select name,scope,filter,created_at as "createdAt",revoked_at as "revokedAt",last_used_at as "lastUsedAt"
+                from calendar_feeds where site_id=${s.id} order by created_at`,
+            ),
+            notices: await rows(
+              tx,
+              sql`select kind,title_key as "titleKey",params,created_at as "createdAt",read_at as "readAt"
+                from app_notices where site_id=${s.id} order by created_at`,
+            ),
             events: await rows(
               tx,
               sql`select e.id,e.name,e.organizer,e.city,e.address,e.starts_on::text as "startsOn",e.ends_on::text as "endsOn",

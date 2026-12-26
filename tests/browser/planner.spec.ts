@@ -84,7 +84,7 @@ test("planner events: sheet, board, calendar and past fairs", async ({ page }) =
   await expect.poll(async () => (await find("Zine Fest"))?.status).toBe("awaiting_result");
 
   // Calendar shows the event on its month.
-  await page.getByRole("tab", { name: "Calendar" }).click();
+  await page.getByRole("tab", { name: "Calendar", exact: true }).click();
   await page.getByRole("button", { name: "Next month" }).click();
   await expect(page.getByRole("button", { name: "Zine Fest" })).toBeVisible();
   await page.getByRole("tab", { name: "List" }).click();

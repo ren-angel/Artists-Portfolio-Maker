@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calendarFeedCreate,
+  defaultReminderRules,
   emptyEventFields,
+  ledgerEntryCreate,
+  movementCreate,
+  movementKinds,
+  variantLabel,
+  variantOptions,
   eventMoves,
   eventStatuses,
   eventTransitions,
@@ -11,6 +18,8 @@ import {
   plannerEventCreate,
   plannerEventPatch,
   plans,
+  reminderRules,
+  reminderText,
   validTimeZone,
   type Draft,
   type EventStatus,
@@ -34,11 +43,35 @@ import {
   assertEventHours,
   assertTransition,
   becomesActive,
+  creationEffects,
   isActive,
   isPast,
   shouldAutoAttend,
   statusEffects,
 } from "../apps/api/src/modules/planner/domain/status.ts";
+import { assertReminderRules, dueReminders, reminderDay, reminderKey } from "../apps/api/src/modules/planner/domain/reminders.ts";
+import { calendar, escapeText, foldLine, type IcalEvent } from "../apps/api/src/modules/planner/domain/ical.ts";
+import {
+  assertEditable,
+  assertEntryQuota,
+  assertPeriod,
+  change,
+  clampFrom,
+  comparePeriod,
+  historyStart,
+  monthsBetween,
+  totalsFrom,
+  yearBefore,
+} from "../apps/api/src/modules/ledger/domain/aggregates.ts";
+import {
+  applyMovement,
+  assertItemQuota,
+  assertKitLine,
+  crossedLow,
+  deltas,
+  recount,
+  stockBadge,
+} from "../apps/api/src/modules/inventory/domain/movements.ts";
 
 /* Pure domain rules extracted from route handlers. No database. */
 
@@ -284,4 +317,241 @@ test("event hours are optional, need a date and stay in order on one-day events"
   const e = plannerEventCreate.parse({ name: "x", boothSize: " 1,40x0,6 ", contact: "@feira" });
   assert.equal(e.boothSize, "1,40x0,6");
   assert.ok(!plannerEventCreate.safeParse({ name: "x", boothSize: "x".repeat(61) }).success);
+});
+
+test("reminders fire at 09:00 local on their day, once, and only while useful", () => {
+  const rules = defaultReminderRules(false);
+  const open = { ...emptyEventFields, status: "open_call" as const, applicationCloses: "2026-06-10" };
+  assert.equal(reminderDay("application_closing", "2026-06-10", 3), "2026-06-07");
+  assert.equal(reminderDay("log_sales", "2026-06-10", 1), "2026-06-11");
+  assert.deepEqual(dueReminders(open, rules, "2026-06-07T08:59"), []);
+  assert.deepEqual(dueReminders(open, rules, "2026-06-07T09:00"), [
+    { kind: "application_closing", target: "2026-06-10", offsetDays: 3, channel: "app", days: 3 },
+  ]);
+  // Still due later (the job may run late) until the date passes.
+  assert.equal(dueReminders(open, rules, "2026-06-10T22:00")[0]?.days, 0);
+  assert.deepEqual(dueReminders(open, rules, "2026-06-11T09:00"), []);
+  // Applying ends the deadline reminder; a pending payment starts its own.
+  assert.deepEqual(dueReminders({ ...open, status: "applied" }, rules, "2026-06-08T10:00"), []);
+  const owing = { ...emptyEventFields, status: "approved" as const, paymentStatus: "pending" as const, paymentDue: "2026-06-20" };
+  assert.equal(dueReminders(owing, rules, "2026-06-18T09:00")[0]?.kind, "payment_due");
+  assert.deepEqual(dueReminders({ ...owing, paymentStatus: "paid" }, rules, "2026-06-18T09:00"), []);
+  // event_soon for going events only; log_sales after the last day, for two days.
+  const fair = { ...emptyEventFields, status: "confirmed" as const, startsOn: "2026-07-04", endsOn: "2026-07-05" };
+  assert.equal(dueReminders(fair, rules, "2026-07-03T09:00")[0]?.kind, "event_soon");
+  assert.deepEqual(dueReminders({ ...fair, status: "applied" }, rules, "2026-07-03T09:00"), []);
+  assert.deepEqual(dueReminders({ ...fair, status: "attended" }, rules, "2026-07-06T09:30").map((d) => [d.kind, d.days]), [["log_sales", 1]]);
+  assert.deepEqual(dueReminders({ ...fair, status: "attended" }, rules, "2026-07-09T09:30"), []);
+  // Disabled rules are skipped.
+  assert.deepEqual(dueReminders(open, rules.map((r) => ({ ...r, enabled: false })), "2026-06-08T10:00"), []);
+});
+
+test("an event added late gets only the closest reminder, and date changes re-arm it", () => {
+  const rules = [7, 3, 1].map((offsetDays) => ({ kind: "application_closing" as const, offsetDays, channel: "app" as const, enabled: true }));
+  const open = { ...emptyEventFields, status: "interest" as const, applicationCloses: "2026-06-10" };
+  assert.deepEqual(dueReminders(open, rules, "2026-06-08T12:00").map((d) => d.offsetDays), [3]);
+  assert.deepEqual(dueReminders(open, rules, "2026-06-09T12:00").map((d) => d.offsetDays), [1]);
+  const after = [1, 5].map((offsetDays) => ({ kind: "log_sales" as const, offsetDays, channel: "app" as const, enabled: true }));
+  const done = { ...emptyEventFields, status: "attended" as const, startsOn: "2026-06-01" };
+  assert.deepEqual(dueReminders(done, after, "2026-06-06T10:00").map((d) => d.offsetDays), [5]);
+  assert.notEqual(reminderKey("e", "application_closing", "2026-06-10", 3), reminderKey("e", "application_closing", "2026-06-12", 3));
+  assert.equal(reminderKey("e", "payment_due", "2026-06-10", 2), "rem:e:payment_due:2026-06-10:2");
+});
+
+test("reminder rules respect the plan and text reads naturally", () => {
+  const free = { limit: plans.free.quotas.reminderRules, email: plans.free.features.emailReminders };
+  assertReminderRules(defaultReminderRules(false), free);
+  fails(() => assertReminderRules(defaultReminderRules(true), free), "plan_required");
+  fails(() => assertReminderRules([...defaultReminderRules(false), { kind: "event_soon", offsetDays: 7, channel: "app", enabled: true }], free), "reminder_limit");
+  assertReminderRules(defaultReminderRules(true), { limit: plans.artist.quotas.reminderRules, email: plans.artist.features.emailReminders });
+  assert.ok(!reminderRules.safeParse([...defaultReminderRules(false), { kind: "payment_due", offsetDays: 2, channel: "email", enabled: true }]).success);
+  assert.ok(!reminderRules.safeParse([{ kind: "event_soon", offsetDays: 61, channel: "app", enabled: true }]).success);
+  assert.equal(reminderText("application_closing", { name: "NANI", days: 3 }, "pt-BR"), "Inscrições para NANI fecham em 3 dias");
+  assert.equal(reminderText("event_soon", { name: "NANI", days: 1 }, "en"), "NANI starts tomorrow");
+  assert.equal(reminderText("payment_due", { name: "NANI", days: 0 }, "pt-BR"), "Pagamento de NANI vence hoje");
+  assert.equal(plans.studio.quotas.calendarFeeds, 10);
+  assert.ok(!plans.free.features.publicCalendar);
+});
+
+const icalEvent = (over: Partial<IcalEvent> = {}): IcalEvent => ({
+  id: "8f9c2f43-5b8f-4a4e-9a47-1f7a8c2a0b11",
+  name: "Feira Plana",
+  status: "confirmed",
+  organizer: "Coletivo; Tinta, SP",
+  city: "São Paulo",
+  address: "",
+  startsOn: "2026-06-13",
+  endsOn: "2026-06-14",
+  startTime: null,
+  endTime: null,
+  applicationCloses: null,
+  applicationUrl: "",
+  rulesUrl: "",
+  contact: "@plana",
+  boothSize: "1,40x0,6",
+  version: 3,
+  updatedAt: "2026-05-01T12:00:00.000Z",
+  ...over,
+});
+const opts = { name: "Feiras", timeZone: "America/Sao_Paulo", lang: "pt-BR" as const, scope: "private" as const };
+
+test("iCal uses whole days with an exclusive end, stable UIDs and escaped text", () => {
+  const ics = calendar([icalEvent()], opts);
+  assert.ok(ics.startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+  assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
+  assert.ok(!/[^\r]\n/.test(ics), "every line ends in CRLF");
+  const unfolded = ics.replace(/\r\n /g, "");
+  assert.match(unfolded, /\r\nUID:8f9c2f43-5b8f-4a4e-9a47-1f7a8c2a0b11@doodallery\r\n/);
+  assert.match(unfolded, /\r\nDTSTART;VALUE=DATE:20260613\r\nDTEND;VALUE=DATE:20260615\r\n/);
+  assert.match(unfolded, /\r\nSEQUENCE:3\r\n/);
+  assert.match(unfolded, /\r\nDTSTAMP:20260501T120000Z\r\n/);
+  assert.match(unfolded, /DESCRIPTION:Status: Confirmado\\nOrganização: Coletivo\\; Tinta\\, SP\\nMesa: 1\\,40x0\\,6\\nContato: @plana/);
+  assert.match(unfolded, /\r\nSTATUS:CONFIRMED\r\n/);
+  assert.equal(escapeText("a\\b;c,d\ne"), "a\\\\b\\;c\\,d\\ne");
+  // Public feeds leave out status, contact and table.
+  const pub = calendar([icalEvent()], { ...opts, scope: "public" }).replace(/\r\n /g, "");
+  assert.match(pub, /DESCRIPTION:Organização: Coletivo\\; Tinta\\, SP\r\n/);
+  assert.ok(!pub.includes("@plana"));
+});
+
+test("iCal hours become UTC instants that repeat daily, and deadlines are their own event", () => {
+  const ics = calendar([icalEvent({ startTime: "10:00", endTime: "18:00" })], opts).replace(/\r\n /g, "");
+  // São Paulo is UTC-3 all year.
+  assert.match(ics, /\r\nDTSTART:20260613T130000Z\r\nDTEND:20260613T210000Z\r\nRRULE:FREQ=DAILY;COUNT=2\r\n/);
+  const night = calendar([icalEvent({ startTime: "20:00", endTime: "02:00" })], opts).replace(/\r\n /g, "");
+  assert.match(night, /\r\nDTSTART:20260613T230000Z\r\nDTEND:20260614T050000Z\r\n/);
+  assert.ok(!night.includes("RRULE"), "one night from the 13th to the 14th");
+  const call = calendar([icalEvent({ status: "open_call", applicationCloses: "2026-05-20", applicationUrl: "https://f.example/x" })], opts);
+  assert.match(call, /UID:8f9c2f43-5b8f-4a4e-9a47-1f7a8c2a0b11-closes@doodallery/);
+  assert.match(call.replace(/\r\n /g, ""), /DTSTART;VALUE=DATE:20260520\r\nDTEND;VALUE=DATE:20260521\r\nSUMMARY:Inscrições fecham: Feira Plana/);
+  assert.match(call, /STATUS:TENTATIVE/);
+  // Undated events are left out.
+  assert.ok(!calendar([icalEvent({ startsOn: null, endsOn: null })], opts).includes("BEGIN:VEVENT"));
+});
+
+test("iCal folds long lines at 75 octets without splitting characters", () => {
+  const line = "SUMMARY:" + "ação ".repeat(40);
+  const folded = foldLine(line);
+  for (const part of folded.split("\r\n")) assert.ok(Buffer.byteLength(part) <= 75, part);
+  assert.equal(folded.replace(/\r\n /g, ""), line);
+  assert.ok(!folded.includes("\uFFFD"));
+  assert.equal(foldLine("SHORT:x"), "SHORT:x");
+  assert.ok(!calendarFeedCreate.safeParse({ name: "", scope: "private" }).success);
+  assert.deepEqual(calendarFeedCreate.parse({ name: "Feiras", scope: "public" }).filter, {});
+});
+
+test("creating an event in a later status applies the payment effects of the path", () => {
+  const e = { ...emptyEventFields, boothPrice: 18050 };
+  assert.deepEqual(creationEffects("approved", e, "2026-06-01", []), { paymentStatus: "pending" });
+  assert.deepEqual(creationEffects("paid", e, "2026-06-01", []), { paymentStatus: "paid", paidOn: "2026-06-01", paidAmount: 18050 });
+  assert.deepEqual(creationEffects("confirmed", e, "2026-06-01", []).paymentStatus, "paid");
+  assert.deepEqual(creationEffects("attended", e, "2026-06-01", []).paymentStatus, "paid");
+  // Without a fee, confirmed skipped "paid"; interest and applied owe nothing yet.
+  assert.deepEqual(creationEffects("confirmed", { ...e, boothPrice: null }, "2026-06-01", []), {});
+  assert.deepEqual(creationEffects("applied", e, "2026-06-01", []), {});
+  // What the artist sent wins.
+  assert.deepEqual(creationEffects("paid", e, "2026-06-01", ["paymentStatus", "paidOn"]), { paidAmount: 18050 });
+});
+
+test("ledger totals: revenue is sales minus refunds, cost is expenses plus fees", () => {
+  const t = totalsFrom([
+    { kind: "sale", amount: 30000, count: 4, pieces: 6 },
+    { kind: "refund", amount: 2500, count: 1, pieces: 1 },
+    { kind: "expense", amount: 18050, count: 1, pieces: 0 },
+    { kind: "fee", amount: 1450, count: 3, pieces: 0 },
+  ]);
+  assert.deepEqual(t, {
+    revenue: 27500,
+    cost: 19500,
+    profit: 8000,
+    sales: 30000,
+    refunds: 2500,
+    expenses: 18050,
+    fees: 1450,
+    saleCount: 4,
+    pieces: 5,
+    ticket: 6875,
+  });
+  assert.equal(totalsFrom([]).ticket, null);
+  assert.equal(totalsFrom([{ kind: "expense", amount: 500, count: 1, pieces: 0 }]).profit, -500);
+});
+
+test("ledger periods: comparison, history by plan and gap-free months", () => {
+  assert.deepEqual(comparePeriod("2026-03-01", "2026-03-31", "previous"), { from: "2026-01-29", to: "2026-02-28" });
+  assert.deepEqual(comparePeriod("2026-01-01", "2026-12-31", "year"), { from: "2025-01-01", to: "2025-12-31" });
+  assert.equal(yearBefore("2028-02-29"), "2027-02-28");
+  assert.equal(historyStart("2026-12-25", 12), "2026-01-01");
+  assert.equal(historyStart("2026-12-25", null), null);
+  assert.equal(clampFrom("2020-01-01", "2026-12-25", 12), "2026-01-01");
+  assert.equal(clampFrom("2026-06-01", "2026-12-25", 12), "2026-06-01");
+  assert.equal(clampFrom("2020-01-01", "2026-12-25", null), "2020-01-01");
+  assert.deepEqual(monthsBetween("2026-11-15", "2027-02-01"), ["2026-11", "2026-12", "2027-01", "2027-02"]);
+  assert.equal(change(150, 100), 0.5);
+  assert.equal(change(-50, -100), 0.5);
+  assert.equal(change(10, 0), null);
+  assertPeriod("2026-01-01", "2026-01-01");
+  fails(() => assertPeriod("2026-02-01", "2026-01-01"), "invalid_period");
+  fails(() => assertPeriod("2000-01-01", "2026-01-01"), "invalid_period");
+});
+
+test("ledger rules: store entries are locked, quota counts the last 30 days, amounts are cents", () => {
+  assertEditable("manual");
+  assertEditable("import");
+  fails(() => assertEditable("store"), "entry_locked");
+  assertEntryQuota(149, plans.free.quotas.ledgerEntriesPerMonth);
+  fails(() => assertEntryQuota(150, plans.free.quotas.ledgerEntriesPerMonth), "entry_limit");
+  assert.equal(plans.artist.quotas.historyMonths, null);
+  assert.equal(plans.free.features.reports, "basic");
+  assert.ok(ledgerEntryCreate.safeParse({ kind: "sale", occurredOn: "2026-06-14", amount: 2500 }).success);
+  assert.ok(!ledgerEntryCreate.safeParse({ kind: "sale", occurredOn: "2026-06-14", amount: 25.5 }).success);
+  assert.ok(!ledgerEntryCreate.safeParse({ kind: "sale", occurredOn: "2026-06-14", amount: 0 }).success);
+  assert.ok(!ledgerEntryCreate.safeParse({ kind: "gift", occurredOn: "2026-06-14", amount: 100 }).success);
+});
+
+test("stock movements: one fixed effect per kind, never below zero", () => {
+  assert.deepEqual(deltas("receipt", 5), { stock: 5, reserved: 0, away: 0 });
+  assert.deepEqual(deltas("to_event", 3), { stock: -3, reserved: 0, away: 3 });
+  assert.deepEqual(deltas("from_event", 3), { stock: 3, reserved: 0, away: -3 });
+  assert.deepEqual(deltas("store_sale", 1), { stock: -1, reserved: -1, away: 0 });
+  assert.deepEqual(deltas("adjustment", -2), { stock: -2, reserved: 0, away: 0 });
+  // Every kind is covered (the SQL check in 0020 mirrors this table).
+  for (const k of movementKinds) assert.ok(deltas(k, 1));
+  const home = { stock: 4, reserved: 1, away: 0 };
+  assert.deepEqual(applyMovement(home, "to_event", 3), { stock: 1, reserved: 1, away: 3 });
+  fails(() => applyMovement(home, "to_event", 4), "out_of_stock"); // would leave reserved > stock
+  fails(() => applyMovement(home, "manual_sale", 5), "out_of_stock");
+  fails(() => applyMovement(home, "from_event", 1), "out_of_stock"); // nothing away
+  fails(() => applyMovement(home, "receipt", -1), "invalid_quantity");
+  fails(() => applyMovement(home, "adjustment", 0), "invalid_quantity");
+  assert.deepEqual(applyMovement(home, "adjustment", -3), { stock: 1, reserved: 1, away: 0 });
+});
+
+test("stock badges, the low-stock crossing, recounts and kit check-in", () => {
+  assert.equal(stockBadge(0, 5), "sold_out");
+  assert.equal(stockBadge(5, 5), "low");
+  assert.equal(stockBadge(6, 5), "available");
+  assert.equal(stockBadge(2, null), "available");
+  assert.equal(stockBadge(0, null, false), "untracked");
+  assert.ok(crossedLow(6, 5, 5));
+  assert.ok(!crossedLow(5, 4, 5)); // already low: no second warning
+  assert.ok(!crossedLow(9, 7, 5));
+  assert.ok(!crossedLow(9, 0, null));
+  assert.equal(recount(10, 7), -3);
+  assert.equal(recount(10, 10), null);
+  assertKitLine(10, { back: 6, sold: 3, lost: 1 });
+  fails(() => assertKitLine(10, { back: 6, sold: 3, lost: 0 }), "kit_mismatch");
+  fails(() => assertKitLine(0, { back: 0, sold: 0, lost: 0 }), "nothing_to_return");
+  fails(() => assertItemQuota(plans.free.quotas.inventoryItems, plans.free.quotas.inventoryItems), "item_limit");
+  assert.equal(plans.artist.quotas.variantsPerItem, 20);
+});
+
+test("stock input: variant labels, empty options dropped, recount needs a count", () => {
+  assert.equal(variantLabel({ size: "A4", color: "Azul" }), "A4 · Azul");
+  assert.equal(variantLabel({}), "");
+  assert.deepEqual(variantOptions.parse({ size: " M ", material: "", color: "Preto" }), { size: "M", color: "Preto" });
+  const v = "7f1c2a4e-1b2c-4d3e-8f90-123456789abc";
+  assert.ok(movementCreate.safeParse({ kind: "adjustment", variantId: v, counted: 0 }).success);
+  assert.ok(!movementCreate.safeParse({ kind: "adjustment", variantId: v, quantity: 2 }).success);
+  assert.ok(!movementCreate.safeParse({ kind: "receipt", variantId: v, quantity: 0 }).success);
+  assert.ok(!movementCreate.safeParse({ kind: "manual_sale", variantId: v, quantity: 1 }).success); // sales come from the ledger
 });

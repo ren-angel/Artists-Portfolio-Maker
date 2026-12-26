@@ -1,7 +1,7 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp, CalendarDays,
+  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp, CalendarDays, ReceiptText, Zap, Package,
   ChevronLeft,
   ExternalLink,
   FileText,
@@ -43,6 +43,10 @@ export type Tab =
   | "projects"
   | "shop"
   | "events"
+  | "business"
+  | "ledger"
+  | "quick"
+  | "inventory"
   | "audience"
   | "sharing"
   | "migration"
@@ -67,8 +71,14 @@ const CREATE: typeof STUDIO = [
   { id: "projects", icon: FolderKanban, key: "projectsNav" },
   { id: "shop", icon: ShoppingBag, key: "shopNav" },
 ];
-/* Business tools: events now; sales, stock, store and orders in later phases. */
-const BUSINESS: typeof STUDIO = [{ id: "events", icon: CalendarDays, key: "eventsNav" }];
+/* Business tools: dashboard, events, sales, stock and quick entry now; store and orders in later phases. */
+const BUSINESS: typeof STUDIO = [
+  { id: "business", icon: LayoutDashboard, key: "businessDashNav" },
+  { id: "events", icon: CalendarDays, key: "eventsNav" },
+  { id: "ledger", icon: ReceiptText, key: "ledgerNav" },
+  { id: "inventory", icon: Package, key: "inventoryNav" },
+  { id: "quick", icon: Zap, key: "quickNav" },
+];
 const GROWTH: typeof STUDIO = [
   { id: "audience", icon: Mail, key: "audienceNav" },
   { id: "sharing", icon: KeyRound, key: "sharingNav" },
@@ -119,10 +129,22 @@ function NavItem({
   onClick: () => void;
 }) {
   const Icon = item.icon;
+  const ref = useRef<HTMLButtonElement>(null);
+  // The sidebar scrolls on short screens: keep the current tab in view.
+  useEffect(() => {
+    const el = ref.current;
+    const nav = el?.closest("nav");
+    if (!active || !el || !nav) return;
+    const a = el.getBoundingClientRect();
+    const b = nav.getBoundingClientRect();
+    if (a.bottom > b.bottom) nav.scrollTop += a.bottom - b.bottom + 12;
+    else if (a.top < b.top) nav.scrollTop -= b.top - a.top + 12;
+  }, [active]);
   return (
     <button
       type="button"
       onClick={onClick}
+      ref={ref}
       aria-current={active ? "page" : undefined}
       title={collapsed ? t(l, item.key) : undefined}
       className={cn(

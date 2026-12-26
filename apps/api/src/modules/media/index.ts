@@ -7,3 +7,4 @@ export { optimize } from "./infrastructure/image-processor.ts";
 export { prune, usage } from "./infrastructure/asset-repository.ts";
 export { assertFitsStorage, objectKey } from "./domain/quota.ts";
 export { collectGarbage, expireReservations } from "./application/garbage.ts";
+export { storePrivateImage, readPrivateFile, deletePrivateFile, privateKey, type PrivateFile } from "./application/private-files.ts";

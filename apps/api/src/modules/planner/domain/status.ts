@@ -72,5 +72,20 @@ export function statusEffects(to: EventStatus, e: Payment, today: string): Parti
   return {};
 }
 
+/** Payment effects of creating an event already in `status`, as if it had
+    walked the normal path: approved owes the booth fee, and paid — or
+    confirmed or attended with a fee, which pass through paid — is paid.
+    Payment fields the artist sent explicitly win over these. */
+export function creationEffects(status: EventStatus, e: Payment, today: string, sent: readonly string[]): Partial<Payment> {
+  const owes = (e.boothPrice ?? 0) > 0;
+  const effects =
+    status === "paid" || (owes && (status === "confirmed" || status === "attended"))
+      ? statusEffects("paid", e, today)
+      : status === "approved"
+        ? statusEffects("approved", e, today)
+        : {};
+  return Object.fromEntries(Object.entries(effects).filter(([k]) => !sent.includes(k)));
+}
+
 /** The daily job moves a confirmed event to attended once it is over. */
 export const shouldAutoAttend = (e: Tracked, today: string) => e.status === "confirmed" && isPast(e, today);

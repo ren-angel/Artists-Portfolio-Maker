@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, type FormEvent } from "react";
-import { CalendarDays, Columns3, History, Plus, Search, Table2 } from "lucide-react";
+import { BellRing, CalendarDays, Columns3, History, Plus, Search, Table2 } from "lucide-react";
 import { eventStatuses, type Art, type EventStatus } from "@doodallery/shared";
 import { message, type Lang } from "../../shared/lib/copy";
 import { cn } from "../../shared/lib/cn";
@@ -12,17 +12,20 @@ import { EventBoard } from "./EventBoard";
 import { EventCalendar } from "./EventCalendar";
 import { EventDetail } from "./EventDetail";
 import { PastEvents } from "./PastEvents";
+import { ReminderRules } from "./ReminderRules";
+import { CalendarFeeds } from "./CalendarFeeds";
 
 /* Business → Events: fairs, markets and open calls in a sheet, a Kanban by
    status, a calendar and the record of past fairs. Everything here is
    private to the artist. */
 
-type View = "sheet" | "board" | "calendar" | "past";
+type View = "sheet" | "board" | "calendar" | "past" | "alerts";
 const VIEWS: { id: View; icon: typeof Table2; name: [string, string] }[] = [
   { id: "sheet", icon: Table2, name: ["Sheet", "Planilha"] },
   { id: "board", icon: Columns3, name: ["Board", "Kanban"] },
   { id: "calendar", icon: CalendarDays, name: ["Calendar", "Calendário"] },
   { id: "past", icon: History, name: ["Past fairs", "Feiras passadas"] },
+  { id: "alerts", icon: BellRing, name: ["Reminders and calendar", "Lembretes e agenda"] },
 ];
 
 export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string; artworks: Art[]; onUpgrade: () => void }) {
@@ -30,7 +33,12 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
   const [view, setView] = useState<View>("sheet");
   const [scope, setScope] = useState<"upcoming" | "all">("upcoming");
   const [query, setQuery] = useState({ q: "", status: "" as EventStatus | "", tag: "" });
-  const [open, setOpen] = useState<string | null>(null);
+  // A notice links here with ?event=<id>.
+  const [open, setOpenState] = useState<string | null>(() => new URLSearchParams(location.search).get("event"));
+  const setOpen = (id: string | null) => {
+    setOpenState(id);
+    if (!id && new URLSearchParams(location.search).has("event")) history.replaceState(null, "", "?tab=events");
+  };
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const store = useEvents(site, query);
@@ -170,7 +178,7 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
             <option value="all">{tr("All, including past", "Todos, incluindo passados")}</option>
           </select>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {view !== "alerts" && <div className="ml-auto flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1.5 rounded-full border border-ink/15 bg-ivory px-3 py-1.5">
             <Search className="h-3.5 w-3.5 text-ink/40" />
             <input
@@ -206,10 +214,15 @@ export function Events({ l, site, artworks, onUpgrade }: { l: Lang; site: string
               {tr("Clear", "Limpar")}
             </button>
           )}
-        </div>
+        </div>}
       </div>
 
-      {!data ? (
+      {view === "alerts" ? (
+        <div className="grid gap-5 xl:grid-cols-2">
+          <ReminderRules l={l} site={site} onUpgrade={onUpgrade} />
+          <CalendarFeeds l={l} site={site} onUpgrade={onUpgrade} />
+        </div>
+      ) : !data ? (
         <p role="status" className="text-[12.5px] text-ink/50">
           {tr("Loading…", "Carregando…")}
         </p>

@@ -239,3 +239,205 @@ BEGIN
  IF NOT EXISTS(SELECT FROM artworks WHERE site_id=other) THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
 END $$;
 ROLLBACK;
+
+-- Ledger and private files (0018, 0019): money checks, tenant-safe event
+-- links that clear on event deletion, unique source keys, immutable store
+-- entries that still go with the tenant, files queued for garbage.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+ s uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+ home uuid := gen_random_uuid(); other_home uuid := gen_random_uuid();
+ ev uuid; other_ev uuid; entry uuid; locked uuid; file uuid := gen_random_uuid();
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture'),(v,v||'@example.test','B','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'l-'||s,'Ledger',home),(other,v,'l-'||other,'Other',other_home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]'),(other,other_home,'Home','home',1,true,'[]');
+ INSERT INTO planner_events(site_id,name) VALUES(s,'Fair') RETURNING id INTO ev;
+ INSERT INTO planner_events(site_id,name) VALUES(other,'Theirs') RETURNING id INTO other_ev;
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,event_id) VALUES(s,'sale','2026-06-14',2500,ev) RETURNING id INTO entry;
+ IF (SELECT channel FROM ledger_entries WHERE site_id=s AND id=entry)<>'other' OR (SELECT source FROM ledger_entries WHERE site_id=s AND id=entry)<>'manual' THEN
+   RAISE EXCEPTION 'ledger defaults';
+ END IF;
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount) VALUES(s,'sale','2026-06-14',0);
+   RAISE EXCEPTION 'zero amount accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount) VALUES(s,'gift','2026-06-14',100);
+   RAISE EXCEPTION 'unknown kind accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,event_id) VALUES(s,'sale','2026-06-14',100,other_ev);
+   RAISE EXCEPTION 'cross-tenant event accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source_key) VALUES(s,'expense','2026-06-14',18050,'planner:x:booth');
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source_key) VALUES(s,'expense','2026-06-14',18050,'planner:x:booth');
+   RAISE EXCEPTION 'duplicate source key accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ -- The same key in another tenant is fine.
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source_key) VALUES(other,'expense','2026-06-14',100,'planner:x:booth');
+ -- Store entries cannot change, but an event deletion clears their link.
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,source,source_key,event_id)
+   VALUES(s,'sale','2026-06-14',9000,'store','order:1:sale',ev) RETURNING id INTO locked;
+ BEGIN
+   UPDATE ledger_entries SET amount=1 WHERE site_id=s AND id=locked;
+   RAISE EXCEPTION 'store entry edited';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   DELETE FROM ledger_entries WHERE site_id=s AND id=locked;
+   RAISE EXCEPTION 'store entry deleted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ DELETE FROM planner_events WHERE site_id=s AND id=ev;
+ IF (SELECT event_id FROM ledger_entries WHERE site_id=s AND id=locked) IS NOT NULL
+   OR (SELECT event_id FROM ledger_entries WHERE site_id=s AND id=entry) IS NOT NULL THEN
+   RAISE EXCEPTION 'event link not cleared';
+ END IF;
+ -- Attachments go with their private file, and the object is queued.
+ INSERT INTO private_files(site_id,id,namespace,bytes,mime,name) VALUES(s,file,'ledger',2048,'image/webp','metric.webp');
+ INSERT INTO ledger_attachments(site_id,file_id,captured_on,figures) VALUES(s,file,'2026-06-14','[{"name":"Seguidores","value":1200}]');
+ BEGIN
+   INSERT INTO ledger_attachments(site_id,file_id,captured_on,figures) VALUES(s,file,'2026-06-14','{}');
+   RAISE EXCEPTION 'non-array figures accepted';
+ EXCEPTION WHEN check_violation OR unique_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_attachments(site_id,file_id,captured_on) VALUES(other,file,'2026-06-14');
+   RAISE EXCEPTION 'cross-tenant file accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ DELETE FROM private_files WHERE site_id=s AND id=file;
+ IF EXISTS(SELECT FROM ledger_attachments WHERE site_id=s) THEN RAISE EXCEPTION 'attachment kept without file'; END IF;
+ IF NOT EXISTS(SELECT FROM garbage WHERE object_key='private/ledger/'||s||'/'||file) THEN RAISE EXCEPTION 'private object not queued'; END IF;
+ -- Deleting the account removes the tenant, store entries included.
+ INSERT INTO private_files(site_id,namespace,bytes,mime,name) VALUES(s,'ledger',10,'image/webp','x.webp');
+ DELETE FROM users WHERE id=u;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM ledger_entries WHERE site_id=s) OR EXISTS(SELECT FROM private_files WHERE site_id=s) THEN
+   RAISE EXCEPTION 'incomplete ledger deletion';
+ END IF;
+ IF (SELECT count(*) FROM ledger_entries WHERE site_id=other)<>1 THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
+END $$;
+ROLLBACK;
+
+-- Inventory (0020): balances kept only by the movement trigger and always
+-- equal to the sum of movements, never negative, deltas that must match the
+-- kind, append-only history, kits brought home when their event is deleted,
+-- sold items kept by the ledger, links checked per tenant, tenant deletion.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+ s uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+ home uuid := gen_random_uuid(); other_home uuid := gen_random_uuid();
+ item uuid; var uuid; other_item uuid; ev uuid; m uuid; entry uuid;
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture'),(v,v||'@example.test','B','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'i-'||s,'Stock',home),(other,v,'i-'||other,'Other',other_home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]'),(other,other_home,'Home','home',1,true,'[]');
+ INSERT INTO inventory_items(site_id,name) VALUES(s,'Print') RETURNING id INTO item;
+ INSERT INTO inventory_variants(site_id,item_id) VALUES(s,item) RETURNING id INTO var;
+ IF NOT EXISTS(SELECT FROM inventory_balances WHERE site_id=s AND variant_id=var AND stock=0) THEN RAISE EXCEPTION 'balance row not created'; END IF;
+ INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away) VALUES(s,var,'receipt',10,10,0,0);
+ INSERT INTO planner_events(site_id,name) VALUES(s,'Fair') RETURNING id INTO ev;
+ INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away,event_id) VALUES(s,var,'to_event',4,-4,0,4,ev);
+ INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away) VALUES(s,var,'adjustment',-1,-1,0,0) RETURNING id INTO m;
+ -- The balance is the sum of the movements.
+ IF (SELECT row(stock,reserved,away)::text FROM inventory_balances WHERE site_id=s AND variant_id=var)
+    <> (SELECT row(sum(d_stock),sum(d_reserved),sum(d_away))::text FROM inventory_movements WHERE site_id=s AND variant_id=var) THEN
+   RAISE EXCEPTION 'balance differs from movements';
+ END IF;
+ IF (SELECT stock FROM inventory_balances WHERE site_id=s AND variant_id=var)<>5 THEN RAISE EXCEPTION 'wrong stock'; END IF;
+ BEGIN
+   INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away) VALUES(s,var,'manual_sale',6,-6,0,0);
+   RAISE EXCEPTION 'negative stock accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away) VALUES(s,var,'receipt',2,5,0,0);
+   RAISE EXCEPTION 'deltas that do not match the kind accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away) VALUES(s,var,'reserve',6,0,6,0);
+   RAISE EXCEPTION 'reserved above stock accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE inventory_balances SET stock=99 WHERE site_id=s AND variant_id=var;
+   RAISE EXCEPTION 'balance edited directly';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE inventory_movements SET quantity=-2,d_stock=-2 WHERE site_id=s AND id=m;
+   RAISE EXCEPTION 'movement edited';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   DELETE FROM inventory_movements WHERE site_id=s AND id=m;
+   RAISE EXCEPTION 'movement deleted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ -- The kit view, then deleting the event brings the kit home.
+ IF (SELECT row(sent,back,away)::text FROM event_kits WHERE site_id=s AND event_id=ev AND variant_id=var) <> '(4,0,4)' THEN
+   RAISE EXCEPTION 'kit view wrong';
+ END IF;
+ DELETE FROM planner_events WHERE site_id=s AND id=ev;
+ IF (SELECT row(stock,away)::text FROM inventory_balances WHERE site_id=s AND variant_id=var) <> '(9,0)' THEN
+   RAISE EXCEPTION 'kit not brought home on event deletion';
+ END IF;
+ IF EXISTS(SELECT FROM inventory_movements WHERE site_id=s AND event_id IS NOT NULL) THEN RAISE EXCEPTION 'event link kept'; END IF;
+ -- Cross-tenant references are refused.
+ INSERT INTO inventory_items(site_id,name) VALUES(other,'Theirs') RETURNING id INTO other_item;
+ BEGIN
+   INSERT INTO inventory_variants(site_id,item_id) VALUES(s,other_item);
+   RAISE EXCEPTION 'cross-tenant variant accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO inventory_items(site_id,name,art_id) VALUES(s,'Bad',gen_random_uuid());
+   RAISE EXCEPTION 'unknown artwork accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,variant_id) VALUES(other,'sale','2026-06-14',100,var);
+   RAISE EXCEPTION 'cross-tenant ledger variant accepted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ -- A sale keeps its item; a deleted ledger entry clears the movement link.
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,item_id,variant_id) VALUES(s,'sale','2026-06-14',2500,item,var) RETURNING id INTO entry;
+ INSERT INTO inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away,ledger_entry_id) VALUES(s,var,'manual_sale',1,-1,0,0,entry);
+ DELETE FROM ledger_entries WHERE site_id=s AND id=entry;
+ IF EXISTS(SELECT FROM inventory_movements WHERE site_id=s AND ledger_entry_id IS NOT NULL) THEN RAISE EXCEPTION 'entry link kept'; END IF;
+ INSERT INTO ledger_entries(site_id,kind,occurred_on,amount,item_id,variant_id) VALUES(s,'sale','2026-06-14',2500,item,var);
+ BEGIN
+   DELETE FROM inventory_items WHERE site_id=s AND id=item;
+   RAISE EXCEPTION 'sold item deleted';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ -- SKUs are unique per tenant, case-insensitively.
+ UPDATE inventory_items SET sku='PR-A4' WHERE site_id=s AND id=item;
+ BEGIN
+   INSERT INTO inventory_items(site_id,name,sku) VALUES(s,'Dup','pr-a4');
+   RAISE EXCEPTION 'duplicate sku accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ INSERT INTO inventory_items(site_id,name,sku) VALUES(other,'Same sku elsewhere','PR-A4');
+ -- Deleting the account removes the whole tenant, history included.
+ DELETE FROM users WHERE id=u;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM inventory_items WHERE site_id=s) OR EXISTS(SELECT FROM inventory_movements WHERE site_id=s)
+   OR EXISTS(SELECT FROM inventory_balances WHERE site_id=s) OR EXISTS(SELECT FROM ledger_entries WHERE site_id=s) THEN
+   RAISE EXCEPTION 'incomplete inventory deletion';
+ END IF;
+ IF (SELECT count(*) FROM inventory_items WHERE site_id=other)<>2 THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
+END $$;
+ROLLBACK;

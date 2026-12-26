@@ -389,3 +389,127 @@ export const appNotices = pgTable(
   },
   (t) => [primaryKey({ columns: [t.siteId, t.id] })],
 );
+export const privateFiles = pgTable(
+  "private_files",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    namespace: text().notNull(),
+    bytes: bigint({ mode: "number" }).notNull(),
+    mime: text().notNull(),
+    name: text().notNull(),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const ledgerEntries = pgTable(
+  "ledger_entries",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    kind: text().notNull(),
+    occurredOn: date("occurred_on").notNull(),
+    amount: integer().notNull(),
+    currency: char({ length: 3 }).notNull().default("BRL"),
+    quantity: integer(),
+    channel: text().notNull().default("other"),
+    eventId: uuid("event_id"),
+    description: text().notNull().default(""),
+    category: text().notNull().default(""),
+    source: text().notNull().default("manual"),
+    sourceKey: text("source_key"),
+    importId: uuid("import_id"),
+    itemId: uuid("item_id"),
+    variantId: uuid("variant_id"),
+    voidedAt: time("voided_at"),
+    version: integer().notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const ledgerAttachments = pgTable(
+  "ledger_attachments",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    fileId: uuid("file_id").notNull(),
+    platform: text().notNull().default(""),
+    capturedOn: date("captured_on").notNull(),
+    caption: text().notNull().default(""),
+    figures: jsonb().$type<{ name: string; value: number }[]>().notNull(),
+    eventId: uuid("event_id"),
+    version: integer().notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+
+/* Inventory (0020). Balances are written only by the movement trigger. */
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    name: text().notNull(),
+    sku: text().notNull().default(""),
+    pageId: uuid("page_id"),
+    artId: uuid("art_id"),
+    lowStockAt: integer("low_stock_at"),
+    stockVisibility: text("stock_visibility").notNull().default("hidden"),
+    notes: text().notNull().default(""),
+    archivedAt: time("archived_at"),
+    version: integer().notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
+    updatedAt: time("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const inventoryVariants = pgTable(
+  "inventory_variants",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    itemId: uuid("item_id").notNull(),
+    options: jsonb().$type<{ size?: string; material?: string; color?: string }>().notNull(),
+    sku: text().notNull().default(""),
+    costCents: integer("cost_cents"),
+    priceCents: integer("price_cents"),
+    tracked: boolean().notNull().default(true),
+    position: integer().notNull().default(0),
+    archivedAt: time("archived_at"),
+    version: integer().notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);
+export const inventoryBalances = pgTable(
+  "inventory_balances",
+  {
+    siteId: uuid("site_id").notNull(),
+    variantId: uuid("variant_id").notNull(),
+    stock: integer().notNull().default(0),
+    reserved: integer().notNull().default(0),
+    away: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.variantId] })],
+);
+export const inventoryMovements = pgTable(
+  "inventory_movements",
+  {
+    siteId: uuid("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    id: uuid().notNull().defaultRandom(),
+    variantId: uuid("variant_id").notNull(),
+    kind: text().notNull(),
+    quantity: integer().notNull(),
+    dStock: integer("d_stock").notNull(),
+    dReserved: integer("d_reserved").notNull(),
+    dAway: integer("d_away").notNull(),
+    eventId: uuid("event_id"),
+    ledgerEntryId: uuid("ledger_entry_id"),
+    note: text().notNull().default(""),
+    actor: text().notNull().default("user"),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.id] })],
+);

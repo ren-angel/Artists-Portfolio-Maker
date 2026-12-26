@@ -29,6 +29,10 @@ import { Sharing } from "../sharing/Sharing";
 import { Migration } from "../migration/Migration";
 import { ShopSettings } from "../creative/ShopSettings";
 import { Events } from "../planner/Events";
+import { Dashboard } from "../ledger/Dashboard";
+import { Ledger } from "../ledger/Ledger";
+import { QuickEntry } from "../ledger/QuickEntry";
+import { Inventory } from "../inventory/Inventory";
 import { useBrowserTimeZone } from "../planner/TimeZoneField";
 import { planName } from "../billing/PlanCards";
 import { Sparkle } from "../../shared/ui/bits";
@@ -50,6 +54,10 @@ const TITLES: Record<Tab, Parameters<typeof t>[1]> = {
   projects: "projectsNav",
   shop: "shopNav",
   events: "eventsNav",
+  business: "businessDashNav",
+  ledger: "ledgerNav",
+  quick: "quickNav",
+  inventory: "inventoryNav",
   audience: "audienceNav",
   sharing: "sharingNav",
   migration: "migrationNav",
@@ -293,6 +301,18 @@ function Workspace({
       )}
       {tab === "shop" && <ShopSettings d={d} update={update} l={l} />}
       {tab === "events" && <Events l={l} site={data.id} artworks={d.artworks} onUpgrade={() => go("billing")} />}
+      {tab === "business" && <Dashboard l={l} site={data.id} onQuick={() => go("quick")} onUpgrade={() => go("billing")} />}
+      {tab === "ledger" && <Ledger l={l} site={data.id} onQuick={() => go("quick")} onUpgrade={() => go("billing")} />}
+      {tab === "quick" && <QuickEntry l={l} site={data.id} />}
+      {tab === "inventory" && (
+        <Inventory
+          l={l}
+          site={data.id}
+          artworks={d.artworks}
+          products={d.pages.filter((p) => p.creative?.kind === "product").map((p) => ({ id: p.id, title: p.title }))}
+          onUpgrade={() => go("billing")}
+        />
+      )}
       {(tab === "pages" || Object.hasOwn(CREATIVE_TABS, tab)) && (
         <Pages
           key={tab}

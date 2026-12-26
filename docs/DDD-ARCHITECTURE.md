@@ -11,7 +11,7 @@ The code is organized by product capability (bounded context), not by file type.
 | Tenancy (shared kernel) | `tenancy` | - | The site ↔ owner boundary and the site row lock |
 | Entitlements | `entitlements` | - (plan data in `@doodallery/shared`) | The effective plan from stored subscription periods; limits and features |
 | Portfolio, Editor & Publishing | `portfolio` | `features/studio`, `features/editor`, `features/creative`, `features/galleries`, `features/theme`, `features/commissions`, `features/onboarding`, `entities/portfolio` | Sites, normalized drafts, pages, galleries, creative pages (comics, characters, projects, products), page history, saved sections, publication snapshots, public reads, reports |
-| Media & Assets | `media` | `features/library` | Upload reservations, image processing, object storage, delivery authorization, storage accounting, garbage collection |
+| Media & Assets | `media` | `features/library` | Upload reservations, image processing, object storage, delivery authorization, storage accounting (private files included), garbage collection, private files (`private_files`, owner-only) |
 | Digital Products | `products` | `features/creative/ProductFile.tsx` | Private product files and expiring download grants (checkout stays with the artist's store) |
 | Billing | `billing` | `features/billing` | Checkout, plan changes, cancellation, Asaas/mock providers, webhooks, reconciliation |
 | Domains | `domains` | `features/domains` | Custom-domain claims, DNS proof, routing checks, TLS gate, re-verification |
@@ -21,7 +21,9 @@ The code is organized by product capability (bounded context), not by file type.
 | Commission Requests | `commissions` | `features/commissions/Requests.tsx`, `entities/portfolio/templates/PublicForm.tsx` | Public request form intake (open/waitlist/closed), spam limits, monthly quota, studio inbox and status transitions |
 | Audience | `audience` | `features/audience`, `app/subscriptions` | Series follows and the Mail Club: double opt-in, unsubscribe and one-click unsubscribe, test sends, newsletters, chapter notices |
 | Notifications | `notifications` | - (the notices UI arrives with reminders) | Transactional outbox (`mail_outbox`): idempotent enqueue by dedupe key, claimed delivery with retry and backoff; in-app notices (`app_notices`) with read state |
-| Business Planner | `planner` | `features/planner` | Fairs, events and open calls (`planner_*`), the status graph, photos picked from the library, the active-event quota, the site time zone and per-module public visibility. Named `planner` because `events` is the account activity log |
+| Business Planner | `planner` | `features/planner` | Fairs, events and open calls (`planner_*`), the status graph, photos picked from the library, the active-event quota, the site time zone, per-module public visibility, reminder rules (the minute job turns them into notices and, on paid plans, email) and iCal (event download and revocable feed addresses at `/calendar/<token>.ics`). Named `planner` because `events` is the account activity log |
+| Business Ledger | `ledger` | `features/ledger` | Sales, expenses, fees and refunds (`ledger_entries`, cents; store entries immutable by trigger), the 30-day entry quota, dashboard aggregates (period comparison on paid plans, Free history limit, products with margin), the result per planner event with one-click booth and fee expenses, metric screenshots kept as private files, and sales that name a product (they move stock through `inventory`) |
+| Inventory | `inventory` | `features/inventory` | Items and variants, stock that changes only through append-only movements (balances written only by a database trigger, never negative), fair kits sent to a planner event and checked back in, low-stock notices, links to a product page and a library artwork, and the public stock badge setting |
 | Client Access | `access` | `features/sharing`, `entities/portfolio/LockScreen.tsx` | Password protection and revocable private links for pages and galleries, sealed grants, the same check for their images |
 | Migration | `migration` | `features/migration` | Folder/ZIP import planning (quotas, formats, safe paths), staged imports and cleanup, content export as ZIP |
 
@@ -44,7 +46,9 @@ Module dependencies (no cycles; checked by the architecture test):
 ```
 identity, tenancy, entitlements ← no module dependencies
 notifications → tenancy, identity          (notice routes)
-planner      → tenancy, entitlements, identity (+ notifications for reminders)
+planner      → tenancy, entitlements, identity, notifications
+ledger       → tenancy, entitlements, identity, media, planner, inventory
+inventory    → tenancy, entitlements, identity, notifications, planner
 access       → tenancy, entitlements, identity
 media        → tenancy, entitlements, identity, access
 audience     → tenancy, entitlements, identity, notifications, access
@@ -85,6 +89,10 @@ Examples of rules that moved out of route handlers into `domain/`:
 - `analytics/domain/traffic.ts`: automated-traffic filter, path normalization, referrer categories, report windows.
 - `identity/domain/credentials.ts`: credential formats, lifetimes, session cookie policy.
 - `planner/domain/status.ts`: past and active events in the site's zone, quota on reopening, date order, status side effects, the daily "attended" rule (the transition graph itself is shared with the studio in `@doodallery/shared/planner.ts`).
+- `planner/domain/reminders.ts`: which date each reminder is about, its local day at 09:00, the dedupe key that re-arms on a date change, and the closest-rule-only catch-up (the minute job runs its SQL twin).
+- `planner/domain/ical.ts`: RFC 5545 output with whole days, UTC hours repeated daily, stable UIDs, escaping and 75-octet folding.
+- `ledger/domain/aggregates.ts`: revenue, cost, profit and average sale from per-kind sums, the comparison period (previous or a year before), the Free history start, gap-free months, and the locked-entry, quota and period rules.
+- `inventory/domain/movements.ts`: the fixed effect of each movement kind on stock, reserved and away (mirrored by a SQL check), the never-negative rule, stock badges, the one-time low-stock crossing, recounts and the kit check-in sum.
 
 Plan definitions, the subscription state machine, the draft contract, block allowlist and the publication filter live in `@doodallery/shared` because both apps use them.
 

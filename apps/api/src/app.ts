@@ -19,6 +19,8 @@ import { audienceRoutes } from "./modules/audience/index.ts";
 import { accessRoutes } from "./modules/access/index.ts";
 import { migrationRoutes } from "./modules/migration/index.ts";
 import { plannerRoutes } from "./modules/planner/index.ts";
+import { ledgerRoutes } from "./modules/ledger/index.ts";
+import { inventoryRoutes } from "./modules/inventory/index.ts";
 import { noticeRoutes } from "./modules/notifications/index.ts";
 
 /* Composition root: builds adapters from configuration and registers each
@@ -69,6 +71,8 @@ export async function createApp(
   accessRoutes(app, db, env);
   migrationRoutes(app, db, env, store);
   plannerRoutes(app, db, env);
+  ledgerRoutes(app, db, env, store);
+  inventoryRoutes(app, db, env);
   noticeRoutes(app, db, env);
 
   app.get("/health", async (_req, reply) => {
@@ -76,10 +80,10 @@ export async function createApp(
       // Parse the columns required by the current draft and commercial routes.
       // LIMIT 0 checks compatibility even on an empty portfolio database.
       await db.execute(sql`select s.discoverable,a.details,b.period_end,c.follow,h.release_at,q.status,o.dedupe_key,
-          m.token,n.recipients,x.version,l.token_digest,i.planned,s.time_zone,e.status,t.title_key
+          m.token,n.recipients,x.version,l.token_digest,i.planned,s.time_zone,e.status,t.title_key,g.kind,g.variant_id,pf.namespace,la.platform,ib.away
         from sites s, artworks a, subscriptions b, creative_pages c, product_assets f, comic_chapters h,
           commission_requests q, mail_outbox o, audience_members m, chapter_notices n, protected_items x,
-          share_links l, imports i, planner_events e, app_notices t limit 0`);
+          share_links l, imports i, planner_events e, app_notices t, ledger_entries g, private_files pf, ledger_attachments la, inventory_balances ib limit 0`);
       return { ok: true, billing: billing.name, live: billing.live };
     } catch {
       return reply.code(503).send({ ok: false });

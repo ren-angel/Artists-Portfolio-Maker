@@ -59,7 +59,7 @@ For MinIO, set a development-only `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`, t
 | `TEST_DATABASE_URL` | Separate disposable database for integration tests |
 | `APP_ORIGIN`, `PLATFORM_DOMAIN`, `PLATFORM_NAME` | Exact authenticated web origin, bare routing domain and configurable display name |
 | `API_INTERNAL_ORIGIN`, `HOST`, `PORT` | Private API upstream, bind address and port. Supply upstream during Next build and runtime. |
-| `TRUST_PROXY`, `INTERNAL_TOKEN` | Trusted proxy addresses for per-client rate limits, and the web ↔ API shared secret. Required in production. |
+| `TRUST_PROXY`, `INTERNAL_TOKEN` | Trusted proxy addresses for per-client rate limits, and the web ↔ API shared secret. Required in production. Changing `INTERNAL_TOKEN` also changes every calendar feed address (artists renew them in the studio). |
 | `LOCAL_DATA_DIR` | Absolute private directory shared by API, maintenance and local test commands |
 | `STORAGE_DRIVER`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Local files or private S3-compatible storage. R2 uses its account endpoint and region auto. |
 | `MAIL_DRIVER`, `MAIL_FROM`, `RESEND_API_KEY` | Development files or Resend transactional delivery |

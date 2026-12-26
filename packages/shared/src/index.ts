@@ -11,6 +11,8 @@ export * from "./audience.ts";
 export * from "./access.ts";
 export * from "./imports.ts";
 export * from "./planner.ts";
+export * from "./ledger.ts";
+export * from "./inventory.ts";
 
 export const templateNames = [
   "gallery",

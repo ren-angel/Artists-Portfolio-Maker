@@ -23,6 +23,7 @@ import {
   assertEventHours,
   assertTransition,
   becomesActive,
+  creationEffects,
   isActive,
   statusEffects,
 } from "../domain/status.ts";
@@ -31,7 +32,7 @@ import {
    with `owned`, which authorizes the caller and locks the site row, so the
    active-event quota check and the write that follows cannot race. */
 
-const columns = (today: string) => sql`e.id,e.name,e.organizer,e.city,e.address,
+export const columns = (today: string) => sql`e.id,e.name,e.organizer,e.city,e.address,
   e.starts_on::text as "startsOn",e.ends_on::text as "endsOn",
   to_char(e.start_time,'HH24:MI') as "startTime",to_char(e.end_time,'HH24:MI') as "endTime",
   e.booth_size as "boothSize",e.application_url as "applicationUrl",e.contact,
@@ -51,7 +52,7 @@ const activeSql = (today: string) =>
   sql`status not in ('canceled','skipped','rejected','attended')
     and (coalesce(ends_on,starts_on) is null or coalesce(ends_on,starts_on) >= ${today}::date)`;
 
-const today = (s: Site, now = new Date()) => localDate(now, s.time_zone);
+export const today = (s: Site, now = new Date()) => localDate(now, s.time_zone);
 const tagArray = (tags: string[]) => sql`array(select jsonb_array_elements_text(${JSON.stringify(tags)}::jsonb))`;
 
 export const eventSorts = ["starts_on", "application_closes", "name", "updated_at"] as const;
@@ -165,7 +166,8 @@ export function plannerService(db: Database) {
         const s = await owned(tx, site, user);
         const day = today(s);
         const { status, ...fields } = input;
-        const e = { ...emptyEventFields, ...fields, status };
+        const base = { ...emptyEventFields, ...fields, status };
+        const e = { ...base, ...creationEffects(status, base, day, Object.keys(fields)) };
         assertEventDates(e);
         assertEventHours(e);
         const q = await quota(tx, s, day);
@@ -324,3 +326,24 @@ export async function attendPastEvents(db: Database) {
   );
   return moved.length;
 }
+
+export type PlannerEventFacts = {
+  id: string;
+  name: string;
+  status: EventStatus;
+  boothPrice: number | null;
+  applicationFee: number | null;
+  paidAmount: number | null;
+  paidOn: string | null;
+  paymentStatus: "none" | "pending" | "paid";
+  startsOn: string | null;
+};
+
+/** What other modules (the ledger) may read about one event of a site. */
+export const plannerEventFacts = (tx: Tx, site: string, id: string) =>
+  first<PlannerEventFacts>(
+    tx,
+    sql`select id,name,status,booth_price as "boothPrice",application_fee as "applicationFee",paid_amount as "paidAmount",
+      paid_on::text as "paidOn",payment_status as "paymentStatus",starts_on::text as "startsOn"
+      from planner_events where site_id=${site} and id=${id}`,
+  );

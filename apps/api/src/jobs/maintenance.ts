@@ -4,7 +4,7 @@ import { collectGarbage, expireReservations, storage } from "../modules/media/in
 import { maintain, provider } from "../modules/billing/index.ts";
 import { recheckDomains } from "../modules/domains/index.ts";
 import { pruneAnalytics } from "../modules/analytics/index.ts";
-import { pruneOutbox } from "../modules/notifications/index.ts";
+import { pruneNotices, pruneOutbox } from "../modules/notifications/index.ts";
 import { expireImports } from "../modules/migration/index.ts";
 import { attendPastEvents } from "../modules/planner/index.ts";
 import { tick } from "./scheduler.ts";
@@ -26,6 +26,7 @@ try {
     ["analytics", () => pruneAnalytics(db, env)],
     ["imports", () => expireImports(db)],
     ["outbox", () => pruneOutbox(db)],
+    ["notices", () => pruneNotices(db)],
     ["planner", () => attendPastEvents(db)],
     // Catch-up for deployments without the minute scheduler.
     ["scheduler", () => tick(db, env)],

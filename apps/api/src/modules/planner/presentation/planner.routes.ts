@@ -1,11 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Database } from "@doodallery/db";
-import { businessModules, eventStatuses, plannerEventCreate, plannerEventPatch } from "@doodallery/shared";
+import { businessModules, calendarFeedCreate, eventStatuses, plannerEventCreate, plannerEventPatch, reminderRules } from "@doodallery/shared";
 import type { Config } from "../../../platform/config.ts";
 import { siteId } from "../../../platform/http.ts";
 import { account } from "../../identity/index.ts";
 import { eventSorts, plannerService } from "../application/events.ts";
+import { reminderService } from "../application/reminders.ts";
+import { digest } from "../../../platform/crypto.ts";
+import { feedService, readFeed } from "../application/feeds.ts";
 
 const ids = z.object({ site: z.uuid(), id: z.uuid() });
 const listQuery = z.object({
@@ -26,6 +29,8 @@ const listQuery = z.object({
 
 export function plannerRoutes(app: FastifyInstance, db: Database, env: Config) {
   const planner = plannerService(db);
+  const reminders = reminderService(db);
+  const feeds = feedService(db, env);
 
   app.get("/sites/:site/planner/events", async (req) => {
     const u = await account(db, req, env);
@@ -81,4 +86,77 @@ export function plannerRoutes(app: FastifyInstance, db: Database, env: Config) {
     const changes = z.partialRecord(z.enum(businessModules), z.boolean()).parse(req.body);
     return planner.setVisibility(u.id, siteId(req), changes);
   });
+
+  // Reminder rules: the saved list, or the defaults while there is none.
+  app.get("/sites/:site/planner/reminders", async (req) => {
+    const u = await account(db, req, env);
+    return reminders.get(u.id, siteId(req));
+  });
+  app.put("/sites/:site/planner/reminders", async (req) => {
+    const u = await account(db, req, env);
+    const { rules } = z.object({ rules: reminderRules }).parse(req.body);
+    return reminders.put(u.id, siteId(req), rules);
+  });
+  app.delete("/sites/:site/planner/reminders", async (req) => {
+    const u = await account(db, req, env);
+    return reminders.reset(u.id, siteId(req));
+  });
+
+  // iCal: one event as a file, and subscribable feeds.
+  app.get("/sites/:site/planner/events/:id/ics", async (req, reply) => {
+    const u = await account(db, req, env);
+    const { site, id } = ids.parse(req.params);
+    const file = await feeds.eventIcs(u.id, site, id);
+    const ascii = file.name.normalize("NFD").replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "event";
+    return reply
+      .header("Content-Type", "text/calendar; charset=utf-8")
+      .header("Content-Disposition", `attachment; filename="${ascii}.ics"; filename*=UTF-8''${encodeURIComponent(file.name.slice(0, 60))}.ics`)
+      .header("Cache-Control", "no-store")
+      .send(file.body);
+  });
+  app.get("/sites/:site/planner/feeds", async (req) => {
+    const u = await account(db, req, env);
+    return feeds.list(u.id, siteId(req));
+  });
+  app.post("/sites/:site/planner/feeds", async (req, reply) => {
+    const u = await account(db, req, env);
+    return reply.code(201).send(await feeds.create(u.id, siteId(req), calendarFeedCreate.parse(req.body)));
+  });
+  app.post("/sites/:site/planner/feeds/:id/renew", async (req) => {
+    const u = await account(db, req, env);
+    const { site, id } = ids.parse(req.params);
+    return feeds.renew(u.id, site, id);
+  });
+  app.delete("/sites/:site/planner/feeds/:id", async (req) => {
+    const u = await account(db, req, env);
+    const { site, id } = ids.parse(req.params);
+    await feeds.revoke(u.id, site, id);
+    return { ok: true };
+  });
+
+  // Public feed address. Calendar services poll from shared addresses, so
+  // the limit is per feed rather than per client.
+  app.get(
+    "/calendar/:file",
+    {
+      config: {
+        rateLimit: {
+          max: 30,
+          timeWindow: "1 minute",
+          keyGenerator: (req) => "calendar:" + digest(String((req.params as { file?: string }).file ?? "")),
+        },
+      },
+    },
+    async (req, reply) => {
+      const { file } = z.object({ file: z.string().max(80) }).parse(req.params);
+      const match = /^([A-Za-z0-9_-]{43})\.ics$/.exec(file);
+      const body = match ? await readFeed(db, match[1]) : null;
+      if (!body) return reply.code(404).header("Cache-Control", "no-store").send({ error: "not_found" });
+      return reply
+        .header("Content-Type", "text/calendar; charset=utf-8")
+        .header("Cache-Control", "private, max-age=900")
+        .header("X-Robots-Tag", "noindex")
+        .send(body);
+    },
+  );
 }

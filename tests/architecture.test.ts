@@ -113,6 +113,8 @@ test("business modules depend only on the contexts the plan allows", () => {
   const allowed: Record<string, string[]> = {
     planner: ["tenancy", "entitlements", "identity", "notifications"],
     notifications: ["tenancy", "identity"],
+    ledger: ["tenancy", "entitlements", "identity", "media", "planner", "inventory"],
+    inventory: ["tenancy", "entitlements", "identity", "notifications", "planner"],
   };
   for (const [module, deps] of Object.entries(allowed))
     for (const file of files(join(modules, module)))

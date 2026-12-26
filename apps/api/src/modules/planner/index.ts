@@ -3,4 +3,5 @@
    visibility per module). Named "planner" because `events` is already the
    account activity log. */
 export { plannerRoutes } from "./presentation/planner.routes.ts";
-export { attendPastEvents } from "./application/events.ts";
+export { attendPastEvents, plannerEventFacts, today as siteToday, type PlannerEventFacts } from "./application/events.ts";
+export { sendReminders } from "./application/reminders.ts";

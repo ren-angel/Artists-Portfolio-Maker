@@ -18,6 +18,8 @@
 @source "../../features/sharing";
 @source "../../features/migration";
 @source "../../features/planner";
+@source "../../features/ledger";
+@source "../../features/inventory";
 @source "../../app/subscriptions";
 @source "../../features/analytics";
 @source "../../features/domains";

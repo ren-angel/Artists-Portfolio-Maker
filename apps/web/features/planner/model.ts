@@ -1,4 +1,4 @@
-import type { EventStatus, PlannerEvent } from "@doodallery/shared";
+import { eventStatusNames, type EventStatus, type PlannerEvent } from "@doodallery/shared";
 import type { Lang } from "../../shared/lib/copy";
 
 /* Labels, colors and formatting for the business planner. Money arrives in
@@ -13,19 +13,7 @@ export type EventList = {
 };
 export type EventHistory = { from: EventStatus | null; to: EventStatus; actor: "artist" | "system"; at: string }[];
 
-export const STATUS_NAMES: Record<EventStatus, [string, string]> = {
-  interest: ["Interested", "Interesse"],
-  open_call: ["Open call", "Edital aberto"],
-  applied: ["Applied", "Inscrito"],
-  awaiting_result: ["Awaiting result", "Aguardando resultado"],
-  approved: ["Approved", "Aprovado"],
-  rejected: ["Not selected", "Não selecionado"],
-  paid: ["Paid", "Pago"],
-  confirmed: ["Confirmed", "Confirmado"],
-  attended: ["Attended", "Participei"],
-  skipped: ["Didn't apply", "Não me inscrevi"],
-  canceled: ["Canceled", "Cancelado"],
-};
+export const STATUS_NAMES = eventStatusNames;
 export const STATUS_TONE: Record<EventStatus, string> = {
   interest: "bg-ink/[0.06]",
   open_call: "bg-butter/50",

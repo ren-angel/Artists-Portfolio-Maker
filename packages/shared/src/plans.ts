@@ -26,6 +26,13 @@ export type Features = {
   privateSharing: boolean;
   customDomain: boolean;
   commissions: boolean;
+  /** Planner reminders may also go by email (the free plan gets them in the app). */
+  emailReminders: boolean;
+  /** basic: totals, monthly series and rankings. compare: also against the
+      previous period and the same period a year before. */
+  reports: "basic" | "compare";
+  /** Public iCal feed of the events the artist is going to. */
+  publicCalendar: boolean;
   /** basic: template, palette, typeface, navigation. more: shape, shadow,
       hover, aspect, footer, extra type and palettes. advanced: grid styles
       and section background images. */
@@ -46,6 +53,20 @@ export type Quotas = {
       attended). null means unlimited. Over-limit sites keep and edit theirs;
       only adding or reopening one is blocked. */
   activeEvents: number | null;
+  /** Saved planner reminder rules per site. */
+  reminderRules: number;
+  /** Unrevoked iCal feeds per site. */
+  calendarFeeds: number;
+  /** Manual and imported ledger entries added per rolling 30 days. */
+  ledgerEntriesPerMonth: number;
+  /** Metric screenshots kept per site (their bytes also count in storage). */
+  ledgerAttachments: number;
+  /** How far back the dashboard reaches, in months; null is everything. */
+  historyMonths: number | null;
+  /** Inventory items that are not archived. */
+  inventoryItems: number;
+  /** Variants per item that are not archived. */
+  variantsPerItem: number;
 };
 export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features; quotas: Quotas };
 export type Price = { amount: number; currency: string };
@@ -57,22 +78,22 @@ export const plans: Record<PlanId, Plan> = {
     id: "free",
     rank: 0,
     limits: { sites: 1, pages: 5, artworks: 50, storage: 200 * MB, upload: 12 * MB },
-    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, appearance: "basic", analytics: "basic" },
-    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15 },
+    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, emailReminders: false, publicCalendar: false, reports: "basic", appearance: "basic", analytics: "basic" },
+    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15, reminderRules: 4, calendarFeeds: 1, ledgerEntriesPerMonth: 150, ledgerAttachments: 20, historyMonths: 12, inventoryItems: 30, variantsPerItem: 3 },
   },
   artist: {
     id: "artist",
     rank: 1,
     limits: { sites: 1, pages: 15, artworks: 350, storage: 2048 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "more", analytics: "basic" },
-    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150 },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "more", analytics: "basic" },
+    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150, reminderRules: 10, calendarFeeds: 3, ledgerEntriesPerMonth: 2000, ledgerAttachments: 200, historyMonths: null, inventoryItems: 300, variantsPerItem: 20 },
   },
   studio: {
     id: "studio",
     rank: 2,
     limits: { sites: 1, pages: 30, artworks: 1500, storage: 10240 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, appearance: "advanced", analytics: "advanced" },
-    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "advanced", analytics: "advanced" },
+    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null, reminderRules: 30, calendarFeeds: 10, ledgerEntriesPerMonth: 20000, ledgerAttachments: 2000, historyMonths: null, inventoryItems: 3000, variantsPerItem: 100 },
   },
 };
 

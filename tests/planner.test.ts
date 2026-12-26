@@ -6,12 +6,12 @@ import { join } from "node:path";
 import sharp from "sharp";
 import type { HTTPMethods } from "fastify";
 import { connect, sql } from "@doodallery/db";
-import { localDate, type Draft, type PlannerEvent } from "@doodallery/shared";
+import { localDate, type CalendarFeed, type Draft, type PlannerEvent } from "@doodallery/shared";
 import { createApp } from "../apps/api/src/app.ts";
 import { config } from "../apps/api/src/platform/config.ts";
 import { mock } from "../apps/api/src/modules/billing/infrastructure/mock.ts";
 import { realNetwork } from "../apps/api/src/modules/domains/index.ts";
-import { attendPastEvents } from "../apps/api/src/modules/planner/index.ts";
+import { attendPastEvents, sendReminders } from "../apps/api/src/modules/planner/index.ts";
 import { notify } from "../apps/api/src/modules/notifications/index.ts";
 
 /* Integration: the business planner (events, status graph, photos from the
@@ -53,7 +53,7 @@ async function harness() {
     const base = "/sites/" + site + "/planner/events";
     return { cookie, site, base };
   }
-  return { app, db, pool, request, artist };
+  return { app, db, pool, env, request, artist };
 }
 
 test("planner events: create, edit with versions, status graph, photos and tenant isolation", async () => {
@@ -299,6 +299,153 @@ test("business settings, the attended job and in-app notices", async () => {
     assert.equal((await h.request("POST", "/sites/" + b.site + "/notices/" + id + "/read", {}, b.cookie)).statusCode, 404);
     assert.equal((await h.request("POST", "/sites/" + a.site + "/notices/" + id + "/read", {}, a.cookie)).statusCode, 200);
     assert.equal((await h.request("GET", "/sites/" + a.site + "/notices", undefined, a.cookie)).json().unread, 0);
+  } finally {
+    await h.app.close();
+    await h.pool.end();
+  }
+});
+
+const dayFrom = (days: number, zone = "America/Sao_Paulo") => localDate(new Date(Date.now() + days * 86_400_000), zone);
+
+test("reminders: defaults per plan, saved rules, and a minute job that notifies once", async () => {
+  const h = await harness();
+  try {
+    const a = await h.artist();
+    const p = await h.artist("artist");
+    const rem = (s: string) => "/sites/" + s + "/planner/reminders";
+    const free = (await h.request("GET", rem(a.site), undefined, a.cookie)).json();
+    assert.deepEqual([free.custom, free.limit, free.email, free.rules.length], [false, 4, false, 4]);
+    assert.ok(free.rules.every((r: { channel: string }) => r.channel === "app"));
+    const paid = (await h.request("GET", rem(p.site), undefined, p.cookie)).json();
+    assert.deepEqual([paid.limit, paid.email, paid.rules[0].channel], [10, true, "email"]);
+    const rule = (kind: string, offsetDays: number, channel = "app", enabled = true) => ({ kind, offsetDays, channel, enabled });
+    assert.equal((await h.request("PUT", rem(a.site), { rules: [rule("event_soon", 1, "email")] }, a.cookie)).json().error, "plan_required");
+    const five = [1, 2, 3, 4, 5].map((n) => rule("event_soon", n));
+    assert.equal((await h.request("PUT", rem(a.site), { rules: five }, a.cookie)).json().error, "reminder_limit");
+    assert.equal((await h.request("PUT", rem(a.site), { rules: [rule("event_soon", 1), rule("event_soon", 1)] }, a.cookie)).statusCode, 400);
+    assert.equal((await h.request("GET", rem(a.site), undefined, p.cookie)).statusCode, 404);
+
+    // Events whose reminder day has passed but whose date has not.
+    const add = async (who: typeof a, body: object) => (await h.request("POST", who.base, body, who.cookie)).json() as PlannerEvent;
+    const call = await add(a, { name: "Edital", status: "open_call", applicationCloses: dayFrom(1) });
+    const fair = await add(a, { name: "Hoje", status: "confirmed", startsOn: dayFrom(0) });
+    const over = await add(a, { name: "Passou", status: "confirmed", startsOn: dayFrom(-2) });
+    // Creating straight into "approved" with a fee leaves the payment pending, as moving there would.
+    const owed = await add(p, { name: "Pagar", status: "approved", boothPrice: 10000, paymentDue: dayFrom(1) });
+    assert.equal(owed.paymentStatus, "pending");
+    const settled = await add(p, { name: "Quitado", status: "confirmed", startsOn: "2099-02-01", boothPrice: 8000 });
+    assert.deepEqual([settled.paymentStatus, settled.paidAmount, settled.paidOn], ["paid", 8000, dayFrom(0)]);
+    const told = await add(p, { name: "Explícito", status: "paid", startsOn: "2099-02-02", boothPrice: 8000, paymentStatus: "pending" });
+    assert.equal(told.paymentStatus, "pending");
+    for (const e of [settled, told]) await h.request("DELETE", p.base + "/" + e.id, undefined, p.cookie);
+    const notices = async (who: typeof a) =>
+      (await h.request("GET", "/sites/" + who.site + "/notices", undefined, who.cookie)).json() as {
+        unread: number;
+        notices: { kind: string; titleKey: string; params: { event: string; days: number }; link: string }[];
+      };
+    await sendReminders(h.db, h.env);
+    await sendReminders(h.db, h.env);
+    const inbox = await notices(a);
+    const got = (event: string) => inbox.notices.filter((n) => n.params.event === event).map((n) => [n.titleKey, n.params.days]);
+    assert.deepEqual(got(call.id), [["application_closing", 1]]);
+    assert.deepEqual(got(fair.id), [["event_soon", 0]]);
+    assert.deepEqual(got(over.id), [["log_sales", 2]]);
+    assert.equal(inbox.notices.find((n) => n.params.event === call.id)?.link, "/studio?tab=events&event=" + call.id);
+    // The free plan never queues email; the paid one does, once.
+    const mails = async (event: string) =>
+      (await h.db.execute(sql`select recipient,subject from mail_outbox where dedupe_key like ${"rem:" + event + ":%"}`)).rows;
+    assert.equal((await mails(call.id)).length, 0);
+    const paidMail = await mails(owed.id);
+    assert.equal(paidMail.length, 1);
+    assert.match(String(paidMail[0].subject), /^Pagamento de Pagar vence amanhã$/);
+    assert.deepEqual((await notices(p)).notices.map((n) => n.titleKey), ["payment_due"]);
+
+    // Moving the date re-arms the reminder; reading clears the count.
+    await h.request("PATCH", a.base + "/" + call.id, { version: 1, applicationCloses: dayFrom(2) }, a.cookie);
+    await sendReminders(h.db, h.env);
+    assert.equal((await notices(a)).notices.filter((n) => n.params.event === call.id).length, 2);
+    assert.equal((await h.request("POST", "/sites/" + a.site + "/notices/read", {}, a.cookie)).statusCode, 200);
+    assert.equal((await notices(a)).unread, 0);
+
+    // Rules off: nothing new.
+    const off = (await h.request("PUT", rem(a.site), { rules: [] }, a.cookie)).json();
+    assert.equal(off.custom, true);
+    assert.ok(off.rules.every((r: { enabled: boolean }) => !r.enabled));
+    const quiet = await add(a, { name: "Quieto", status: "interest", applicationCloses: dayFrom(1) });
+    await sendReminders(h.db, h.env);
+    assert.equal((await notices(a)).notices.filter((n) => n.params.event === quiet.id).length, 0);
+    // Reset brings the defaults back.
+    assert.equal((await h.request("DELETE", rem(a.site), undefined, a.cookie)).json().custom, false);
+  } finally {
+    await h.app.close();
+    await h.pool.end();
+  }
+});
+
+test("iCal: event download and feeds with revocable addresses", async () => {
+  const h = await harness();
+  try {
+    const a = await h.artist();
+    const b = await h.artist();
+    const p = await h.artist("artist");
+    const add = async (who: typeof a, body: object) => (await h.request("POST", who.base, body, who.cookie)).json() as PlannerEvent;
+    const plana = await add(a, { name: "Feira Plana", startsOn: "2099-06-13", endsOn: "2099-06-14", status: "confirmed", city: "São Paulo" });
+    const undated = await add(a, { name: "Sem data" });
+    const file = await h.request("GET", a.base + "/" + plana.id + "/ics", undefined, a.cookie);
+    assert.equal(file.statusCode, 200);
+    assert.match(String(file.headers["content-type"]), /^text\/calendar/);
+    assert.match(String(file.headers["content-disposition"]), /^attachment; filename="Feira-Plana.ics"/);
+    assert.match(file.body, /SUMMARY:Feira Plana\r\n/);
+    assert.equal((await h.request("GET", a.base + "/" + undated.id + "/ics", undefined, a.cookie)).json().error, "event_undated");
+    assert.equal((await h.request("GET", a.base + "/" + plana.id + "/ics", undefined, b.cookie)).statusCode, 404);
+
+    const feeds = (s: string) => "/sites/" + s + "/planner/feeds";
+    const path = (url: string | null) => url!.replace(origin + "/api", "");
+    const made = await h.request("POST", feeds(a.site), { name: "Minhas feiras", scope: "private" }, a.cookie);
+    assert.equal(made.statusCode, 201, made.body);
+    const feed = made.json() as CalendarFeed;
+    assert.match(String(feed.url), /^http:\/\/localhost:3000\/api\/calendar\/[A-Za-z0-9_-]{43}\.ics$/);
+    assert.equal((await h.request("POST", feeds(a.site), { name: "Outro", scope: "private" }, a.cookie)).json().error, "feed_limit");
+    const served = await h.app.inject({ method: "GET", url: path(feed.url) });
+    assert.equal(served.statusCode, 200);
+    assert.match(served.body, /X-WR-CALNAME:Minhas feiras/);
+    assert.match(served.body, /SUMMARY:Feira Plana/);
+    // The list shows the same address again and records use.
+    const listed = (await h.request("GET", feeds(a.site), undefined, a.cookie)).json();
+    assert.equal(listed.feeds[0].url, feed.url);
+    assert.ok(listed.feeds[0].lastUsedAt);
+    assert.deepEqual([listed.used, listed.limit, listed.publicAllowed], [1, 1, false]);
+    assert.equal((await h.request("DELETE", feeds(a.site) + "/" + feed.id, undefined, b.cookie)).statusCode, 404);
+    // Renewing kills the old address; revoking kills the feed.
+    const renewed = (await h.request("POST", feeds(a.site) + "/" + feed.id + "/renew", {}, a.cookie)).json() as CalendarFeed;
+    assert.equal((await h.app.inject({ method: "GET", url: path(feed.url) })).statusCode, 404);
+    assert.equal((await h.app.inject({ method: "GET", url: path(renewed.url) })).statusCode, 200);
+    assert.notEqual(renewed.url, feed.url);
+    assert.equal((await h.request("GET", feeds(a.site), undefined, a.cookie)).json().feeds[0].url, renewed.url);
+    // A feed made under another server secret shows no address until renewed.
+    await h.db.execute(sql`update calendar_feeds set token_digest=${"stale-" + renewed.id} where id=${renewed.id}`);
+    assert.equal((await h.request("GET", feeds(a.site), undefined, a.cookie)).json().feeds[0].url, null);
+    await h.db.execute(sql`update calendar_feeds set token_digest=encode(sha256(convert_to(${path(renewed.url).slice(10, 53)},${"UTF8"})),${"hex"}) where id=${renewed.id}`);
+    assert.equal((await h.request("DELETE", feeds(a.site) + "/" + renewed.id, undefined, a.cookie)).statusCode, 200);
+    assert.equal((await h.app.inject({ method: "GET", url: path(renewed.url) })).statusCode, 404);
+    assert.equal((await h.app.inject({ method: "GET", url: "/calendar/not-a-token.ics" })).statusCode, 404);
+
+    // Public feeds: paid plans only, events marked public that the artist is going to,
+    // and only while the events module is public.
+    assert.equal((await h.request("POST", feeds(a.site), { name: "Agenda", scope: "public" }, a.cookie)).json().error, "plan_required");
+    await add(p, { name: "Vou", startsOn: "2099-03-01", status: "confirmed", visibility: "public" });
+    await add(p, { name: "Segredo", startsOn: "2099-03-02", status: "confirmed" });
+    await add(p, { name: "Talvez", startsOn: "2099-03-03", status: "interest", visibility: "public" });
+    const pub = (await h.request("POST", feeds(p.site), { name: "Agenda", scope: "public", filter: { statuses: ["interest"] } }, p.cookie)).json() as CalendarFeed;
+    assert.deepEqual(pub.filter, {});
+    assert.equal((await h.app.inject({ method: "GET", url: path(pub.url) })).statusCode, 404);
+    await h.request("PUT", "/sites/" + p.site + "/business/visibility", { events: true }, p.cookie);
+    const agenda = (await h.app.inject({ method: "GET", url: path(pub.url) })).body;
+    assert.match(agenda, /SUMMARY:Vou/);
+    assert.ok(!agenda.includes("Segredo") && !agenda.includes("Talvez"));
+    // A restricted account serves nothing.
+    await h.db.execute(sql`update users set restricted_at=now() where id=(select owner_id from sites where id=${p.site})`);
+    assert.equal((await h.app.inject({ method: "GET", url: path(pub.url) })).statusCode, 404);
   } finally {
     await h.app.close();
     await h.pool.end();

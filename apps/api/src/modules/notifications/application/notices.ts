@@ -59,3 +59,12 @@ export async function readNotice(tx: Tx, site: string, id: string) {
   );
   assert(r.length, 404, "not_found");
 }
+
+export async function readAllNotices(tx: Tx, site: string) {
+  await tx.execute(sql`update app_notices set read_at=now() where site_id=${site} and read_at is null and dismissed_at is null`);
+}
+
+/** Retention: notices are deleted 180 days after they were added. */
+export async function pruneNotices(db: Database) {
+  await db.execute(sql`delete from app_notices where created_at < now() - interval '180 days'`);
+}

@@ -17,7 +17,7 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 **Convenções a seguir:**
 - Bounded contexts com acesso entre módulos só pelo `index.ts`.
 - `owned(tx, site, user)` no início de todo caso de uso com site.
-- Zod em `packages/shared` e migrations versionadas (a próxima é `0018`).
+- Zod em `packages/shared` e migrations versionadas (a próxima é `0021`).
 - `Fault`/`assert` para erros.
 - Textos em PT-BR e EN (`copy.ts`).
 - Dinheiro em centavos inteiros.
@@ -28,9 +28,12 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 | Fase | Estado | Notas |
 |---|---|---|
 | 0. Linha de base | **concluída em 24/12/2026** | Detalhes abaixo |
-| 1. Eventos e editais | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo, incluindo o complemento da 0017. Sem commit |
-| 2. Lembretes e iCal | próxima | `reminder_rules`, `calendar_feeds` e `app_notices` já existem (0015/0016); falta o tick, as regras, a UI de avisos e o `.ics` |
-| 3–10 | pendentes | |
+| 1. Eventos e editais | **concluída e revisada em 25/12/2026** | Detalhes abaixo, incluindo o complemento da 0017 |
+| 2. Lembretes e iCal | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Sem migration nova. Correções da revisão incluídas |
+| 3. Vendas, despesas, painel e anexos | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migrations 0018 e 0019 |
+| 4. Estoque | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo. Migration 0020. Sem commit |
+| 5. Importação e exportação | próxima | A migration é a `0021` (tabelas de importação do ledger) |
+| 6–10 | pendentes | |
 
 **O que a Fase 0 fez:**
 - `ZipWriter` movido para `apps/api/src/platform/zip.ts`. O `migration` reexporta.
@@ -77,6 +80,164 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 - No host, o `psql` não está no PATH: rode `test:sql` com `PATH="/c/Program Files/PostgreSQL/19/bin:$PATH"`.
 - E2E rodados contra o compose: `planner`, `studio-sections` e `creator-tools` passam. O E2E completo e os visuais não foram rodados.
 - Depois de mudar `packages/shared`, reinicie o container `web`: o polling do Next viu o arquivo novo, mas não o `index.ts` alterado.
+
+**O que a Fase 2 fez:**
+- **Sem migration:** as tabelas `reminder_rules`, `calendar_feeds` e `app_notices` já vinham da 0015/0016. A próxima continua sendo a `0018`.
+- **Shared** (`planner.ts`): tipos e schemas de lembrete (`reminderKinds`, `reminderRule`, `reminderRules`, `defaultReminderRules`, `reminderText` em PT/EN) e de feed (`calendarFeedCreate`, `CalendarFeed`, `goingStatuses`, `feedDefaultStatuses`). Os nomes de status (`eventStatusNames`) saíram do web para o shared, porque o `.ics` também usa.
+- **Planos** (`plans.ts`): `quotas.reminderRules` (4 / 10 / 30), `quotas.calendarFeeds` (1 / 3 / 10), `features.emailReminders` e `features.publicCalendar` (só nos pagos), como na §8.
+- **Domínio:**
+  - `planner/domain/reminders.ts`: alvo de cada tipo de lembrete, dia do disparo, chave `rem:<evento>:<tipo>:<data-alvo>:<offset>`, `dueReminders` e a validação das regras pelo plano.
+  - `planner/domain/ical.ts`: RFC 5545 com `VALUE=DATE` e `DTEND` exclusivo, UID estável, `SEQUENCE=version`, escape, dobra em 75 octetos sem partir caractere, e o prazo de inscrição como VEVENT separado.
+- **API:**
+  - `GET|PUT|DELETE /sites/:site/planner/reminders` (o `DELETE` volta aos padrões).
+  - `GET /sites/:site/planner/events/:id/ics`.
+  - `GET|POST /sites/:site/planner/feeds`, `POST …/feeds/:id/renew`, `DELETE …/feeds/:id` e o público `GET /calendar/:token.ics` (pelo web: `/api/calendar/<token>.ics`).
+  - `POST /sites/:site/notices/read` (marcar todos como lidos).
+  - Job `sendReminders` no tick de minuto, entre os lançamentos de capítulos e o envio do outbox, para o e-mail sair na mesma passada. A manutenção horária apaga avisos com mais de 180 dias.
+- **Web:**
+  - Aba **Lembretes e agenda** em Eventos, com as regras (prazo editável, ligar e desligar, canal, voltar aos padrões) e os feeds (criar, copiar o endereço, abrir no Google Agenda ou via `webcal:`, gerar endereço novo, apagar).
+  - Botão "Adicionar ao calendário (.ics)" no detalhe do evento.
+  - Cartão **Lembretes** na Visão geral, com contador de não lidos. Clicar marca como lido e abre o evento (`?tab=events&event=<id>`); há também "marcar todos como lidos".
+- **Export LGPD** inclui as regras de lembrete, os feeds (sem o endereço, que não fica guardado) e os avisos.
+- **Testes:** 7 casos em `tests/domain.test.ts`, 2 de integração em `tests/planner.test.ts` (lembretes e iCal) e `tests/browser/planner-reminders.spec.ts`, que usa o scheduler real do container `api`.
+
+**Desvios e decisões da Fase 2 (para revisão):**
+- **Canal "email" quer dizer estúdio e e-mail:** o lembrete sempre aparece no estúdio. Sem regras salvas, os padrões são "estúdio e e-mail" nos pagos e "no estúdio" no Free (C7). Depois de um downgrade, as regras de e-mail continuam salvas, mas só chegam no estúdio. Para salvar de novo no Free, a tela converte essas regras para "no estúdio".
+- **Lista vazia:** desligar tudo é guardado como uma regra desligada, para não se confundir com "nunca configurou", que aplica os padrões.
+- **A que status cada lembrete se aplica:**
+  - Inscrições fecham: só em `interest` e `open_call`.
+  - Pagamento vence: com pagamento pendente, em evento que não esteja fechado.
+  - Evento começa: em `approved`, `paid` e `confirmed`.
+  - Registrar vendas: em `confirmed` e `attended`, contado a partir do último dia.
+- **Atraso e evento adicionado tarde:** um lembrete vencido ainda dispara enquanto a data-alvo não passou. No caso de "registrar vendas", ele dispara por até 2 dias. Quando várias regras do mesmo tipo vencem juntas (um evento cadastrado em cima da hora), só a mais próxima da data dispara. Mudar a data rearma o lembrete, porque a chave inclui a data-alvo.
+- **O e-mail só vai para endereço confirmado** e no idioma do site. A chave é a do aviso mais `:mail`.
+- **O endereço do feed pode ser visto de novo** (decidido na revisão). O token é derivado do ID do feed com o segredo do servidor (`keyed(INTERNAL_TOKEN, "calendar-feed", id)`), e o banco continua guardando só o digest: quem vazar a tabela não consegue montar endereços. Trocar o `INTERNAL_TOKEN` muda todos os endereços; o feed afetado aparece sem endereço até o artista usar "Novo endereço", que revoga o antigo e mantém nome e filtro. O README avisa disso.
+- **O feed público só serve eventos se tudo isto valer:**
+  - o plano tem `publicCalendar`;
+  - o módulo `events` está público em `business_visibility`;
+  - o evento está marcado como público;
+  - o status é de quem vai (`approved`, `paid`, `confirmed` ou `attended`);
+  - a conta não está restrita.
+
+  Enquanto o painel de visibilidade da Fase 6 não existe, a tela de feeds oferece o botão "Tornar eventos públicos".
+- **Horários no `.ics`** viram instantes UTC repetidos por dia (`RRULE:FREQ=DAILY;COUNT=n`), em vez de `TZID` com `VTIMEZONE`. Uma troca de horário de verão no meio do evento deslocaria os dias seguintes em uma hora. O Brasil não tem horário de verão hoje. Hora de fim menor que a de início é lida como uma noite (ex.: de 20:00 do dia 13 até 02:00 do dia 14).
+- **Limite do feed público:** 30 leituras por minuto **por token** (não por IP, porque o Google lê de IPs compartilhados). `last_used_at` é gravado no máximo uma vez por hora.
+- **Custo do tick:** a consulta de lembretes varre `planner_events` com uma janela folgada de datas a cada minuto. Isso é aceitável no volume atual. Se crescer, a saída é um índice por data-alvo ou rodar os lembretes a cada 5 minutos.
+- **Criar um evento já num status avançado aplica os efeitos de pagamento do caminho** (corrigido na revisão; antes só valiam ao mover). `approved` com taxa deixa o pagamento pendente. `paid` marca como pago, e `confirmed` ou `attended` com taxa também, porque o caminho passa por `paid`. Os campos de pagamento enviados explicitamente vencem (`creationEffects` em `domain/status.ts`).
+
+**Resultados da Fase 2 (25/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck`, `pnpm db:test:migrate` e `pnpm test:sql` (3 blocos);
+  - `pnpm test:unit` (71/71);
+  - `pnpm test` (100/100).
+- E2E contra o compose passam: `planner-reminders`, `planner`, `studio-sections` e `creator-tools`. A spec `planner` precisou de um seletor exato, porque "Calendar" agora também casa com a aba "Reminders and calendar".
+- Não foram rodados: o E2E completo, os visuais, e `test:sql`/`test` dentro do container.
+
+**O que a Fase 3 fez:**
+- **Migrations `0018_private_files.sql` e `0019_ledger.sql`** (numeração deslocada uma casa, como combinado na Fase 1):
+  - `private_files` com trigger que põe `private/<namespace>/<site>/<id>` na fila do `garbage` ao apagar. Os bytes entram em `usage()` e contam no limite de armazenamento.
+  - `ledger_entries` como na §2, sem `item_id`/`variant_id` (ver desvios). FK composta para `planner_events` com `on delete set null (event_id)`, `unique (site_id, source_key)` e o trigger `ledger_store_immutable`: entradas `source='store'` não mudam nem somem. As exceções são a exclusão do tenant e o `event_id` virando `null` quando o evento é apagado.
+  - `ledger_attachments` ligado a `private_files` com cascade. `figures` é um array JSON de até 12 itens.
+- **`media/application/private-files.ts`:** `storePrivateImage` (reencoda em WebP, checa armazenamento, grava, registra e tira da fila de lixo na mesma transação), `readPrivateFile` e `deletePrivateFile`, exportados pelo `index.ts`.
+- **Módulo `ledger`** (`domain/aggregates.ts`, `application/entries.ts`, `application/attachments.ts`, `presentation/ledger.routes.ts`):
+  - `GET|POST /sites/:site/ledger/entries` (filtros `from`, `to`, `kind`, `channel`, `event`, `q`; devolve totais e cota) e `PATCH|DELETE …/entries/:id`, com versão otimista. Entradas da loja dão 409 `entry_locked`.
+  - `GET …/ledger/summary?from&to&compare=previous|year`: totais, série mensal sem buracos, top 10 eventos por lucro, canais e categorias de custo.
+  - `GET …/ledger/events/:id` (resultado do evento) e `POST …/ledger/events/:id/costs {cost: booth|application}`.
+  - `GET|POST …/ledger/attachments`, `PATCH|DELETE …/attachments/:id` e `GET …/attachments/:id/file` (privado, `no-store`, `nosniff`).
+  - Cota de lançamentos: entradas manuais e importadas criadas nos últimos 30 dias (`ledgerEntriesPerMonth`). Editar nunca é bloqueado.
+- **Planos:** `reports` (`basic` no Free, `compare` nos pagos) libera a comparação. `historyMonths` (12 no Free) limita até onde o painel volta.
+- **Export LGPD:** `business.ledger` e `business.metricAttachments`, este com o endereço autenticado de cada arquivo.
+- **Web** (`features/ledger`, grupo Negócio da barra lateral):
+  - **Painel** (`?tab=business`): período, comparação (desabilitada no Free, com link para planos), quatro indicadores com variação, gráfico mensal de receita e custo com tabela alternativa, rankings de eventos, canais e categorias, e os próximos prazos do planner.
+  - **Vendas e métricas** (`?tab=ledger`): lista com filtros e totais, formulário de lançamento, cota visível e prints de métricas (envio, legenda, plataforma, números, evento).
+  - **Lançamento rápido** (`?tab=quick`): pensado para o celular, com três botões grandes, teclado numérico, contador de peças, "Estou em" lembrado por site no `localStorage` e a lista de hoje com desfazer.
+  - **Resultado no detalhe do evento:** receita, custo e lucro, os lançamentos do evento, os botões "Lançar estande/taxa como despesa" e o atalho para o lançamento rápido já com a feira escolhida.
+  - A barra lateral agora rola até a aba atual em telas baixas: com quatro itens em Negócio, o item ativo ficava atrás do cartão de armazenamento.
+- **Gráfico:** feito com a skill `dataviz`. Barras pareadas num eixo só, nas cores validadas azul `#257de0` e laranja `#f47230` (o validador passou CVD e visão normal). O laranja fica abaixo de 3:1 contra o fundo, por isso a legenda, a leitura por foco/hover e a tabela carregam os valores.
+- **Testes:**
+  - 3 casos em `tests/domain.test.ts`;
+  - um bloco novo em `tests/database.sql` (valores, FK entre tenants, `source_key`, imutabilidade, evento apagado, anexos e lixo, exclusão do tenant);
+  - 4 casos de integração em `tests/ledger.test.ts`;
+  - `tests/browser/ledger.spec.ts`, que é o **E2E 1**;
+  - `tests/architecture.test.ts` passou a limitar o `ledger` a `tenancy`, `entitlements`, `identity`, `media` e `planner`.
+
+**Desvios e decisões da Fase 3 (para revisão):**
+- **Importação adiada para a Fase 5:** `ledger_imports`, `ledger_import_rows` e `ledger_mappings` ficaram fora da `0019`, junto com as rotas de import/export. Entram na migration da Fase 5, com a tela que as usa.
+- **`item_id`/`variant_id` adiados para a Fase 4:** a FK composta precisa de `inventory_variants`, que ainda não existe. A migration do estoque adiciona as colunas e o índice `(site_id, variant_id)`.
+- **O trigger de imutabilidade entrou já,** mesmo sem a loja. Hoje nada grava `source='store'`, mas os testes cobrem a regra.
+- **`summary` sem `group`:** a rota devolve mês, evento, canal e categoria de uma vez, em vez de um agrupamento por chamada. O painel usa tudo numa tela só, e são consultas agregadas pequenas. "Produto" entra com o estoque (Fase 4).
+- **Custos do planner não viram lançamento sozinhos.** O preço do estande e a taxa de inscrição são o plano. O artista lança cada um com um clique no resultado do evento, uma vez só: `source_key` `planner:<id>:booth|application`, e 409 `already_recorded` na segunda vez. Assim nada conta em dobro, e o lançamento continua editável. O estande usa o valor pago (`paidAmount`) e a data do pagamento, quando existem.
+- **Anexos aceitam só imagem** (PNG, JPEG ou WebP, reencodados em WebP, sem EXIF). PDF fica para quando houver necessidade.
+- **Histórico do Free:** `historyMonths` só limita o **painel**, a partir do 1º dia do mês, 11 meses atrás. A lista de lançamentos mostra tudo, porque esconder dados já digitados confundiria.
+- **O detalhe do evento (planner, web) importa `features/ledger/EventResult`.** No servidor o `planner` continua sem ver o `ledger`, como manda a §1: a tela busca as duas APIs.
+- **Ficaram para depois:** sazonalidade e exportação de relatório (Studio) na Fase 5, junto com o export; métricas públicas com arredondamento de vitrine na Fase 6; margem por produto na Fase 4.
+
+**Resultados da Fase 3 (25/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate`;
+  - `pnpm test:sql` (4 blocos);
+  - `pnpm test:unit` (75/75);
+  - `pnpm test` (108/108).
+- E2E contra o compose passam: `ledger` (E2E 1), `planner`, `planner-reminders`, `studio-sections`, `creator-tools`, `artist`, `marketing`, `billing` e `creative`. `billing` e `creative` falharam na primeira rodada com 429 do limite de cadastro e passaram depois de `docker compose restart api`.
+- Os visuais não puderam ser comparados: só existem referências `*-linux.png`. Os `*-win32.png` gerados foram apagados.
+- Não foram rodados `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: painel, lista, lançamento rápido a 390 px e resultado no detalhe do evento.
+
+**O que a Fase 4 fez:**
+- **Migration `0020_inventory.sql`:**
+  - `inventory_items` (SKU único por site sem diferenciar maiúsculas, `low_stock_at`, `stock_visibility`, notas, arquivamento) e `inventory_variants` (opções tamanho/material/cor, SKU, custo, preço, `tracked`).
+  - `inventory_balances`, escrita **só** pelo trigger de `inventory_movements`. Um trigger de guarda recusa qualquer `update` que não venha dele, e o `check` recusa saldo negativo e `reserved > stock`.
+  - `inventory_movements` só aceita inserção. Os deltas são conferidos por `kind` num `check` igual à função pura. Editar e apagar só são possíveis na exclusão do tenant, ou para limpar o vínculo com evento ou lançamento apagado.
+  - View `event_kits`.
+  - Apagar um evento com kit fora traz as unidades de volta (`from_event` automático).
+  - Vínculo com página de produto (`creative_pages` de tipo `product`) e com obra da biblioteca, no mesmo padrão das fotos do planner (0015): o trigger confere o tenant e um trigger adiado limpa o vínculo quando a página ou obra some de verdade.
+  - `ledger_entries.item_id`/`variant_id` com FK restritiva e o índice `(site_id, variant_id)`.
+- **Módulo `inventory`:**
+  - `domain/movements.ts`: `deltas`, `applyMovement` (409 `out_of_stock`), `stockBadge`, `crossedLow`, `recount` e as regras do kit e das cotas.
+  - `application/stock.ts`: o único lugar que grava movimentações. Trava o saldo com `for update`, confere a regra pura, insere e avisa no estúdio quando o disponível cruza a marca de estoque baixo (`kind: "stock"`, um aviso por cruzamento, "esgotou" quando chega a zero).
+  - `application/items.ts` e rotas:
+    - `GET|POST /sites/:site/inventory/items`, `GET|PATCH|DELETE …/items/:id` e `POST|PATCH …/items/:id/variants[/:variant]`;
+    - `GET|POST …/inventory/movements` (entrada, perda, devolução e recontagem) e `GET …/inventory/low`;
+    - `GET …/inventory/kits/:event`, `POST …/kits/:event/send` e `POST …/kits/:event/return`.
+- **Venda manual com produto (ledger → inventory):** um lançamento de venda com `variantId` tira as unidades de casa (`manual_sale`, ligado ao lançamento). A exceção é a variante estar no kit daquele evento: aí quem conta o vendido é a conferência do kit. Editar o que, quanto ou onde desfaz a movimentação antiga e grava a nova; apagar devolve as unidades (`return`). Vender mais do que há em casa dá 409, e nada é gravado.
+- **Painel:** ranking "Produtos por receita" (peças e, nos pagos, margem = receita − peças × custo, só quando toda variante vendida tem custo) e o cartão "Estoque baixo".
+- **Planos:** `inventoryItems` 30/300/3.000 (itens não arquivados) e `variantsPerItem` 3/20/100.
+- **Export LGPD:** `business.inventory` (itens, variantes e saldos) e `business.stockMovements`. Os lançamentos passam a levar `itemId`/`variantId`.
+- **Web:**
+  - **Estoque** (`?tab=inventory`, grupo Negócio): lista com situação, em casa, em feiras, preço e variantes; busca, "só baixo ou esgotado" e arquivados; criação rápida; diálogo do item com variantes, "Movimentar estoque" com motivo, campos, vínculos, visibilidade do selo, histórico, arquivar e apagar. `?item=<id>` abre o item, e é para lá que o aviso leva.
+  - **Kit da feira** no detalhe do evento: enviar itens e conferir o kit. A conferência sugere o vendido a partir das vendas com produto lançadas no evento e o resto como "voltou", e exige que a soma bata.
+  - **Produto opcional** no formulário de lançamento e no lançamento rápido. O lançamento rápido preenche o valor pelo preço e mostra quantas unidades há em casa ou na feira.
+  - O cartão de avisos da Visão geral passou de "Lembretes" para **"Avisos"**, porque agora também traz estoque.
+- **Testes:**
+  - 3 casos em `tests/domain.test.ts`;
+  - um bloco novo em `tests/database.sql` (saldo = soma das movimentações, negativo recusado, delta incoerente recusado, `update` direto no saldo recusado, histórico imutável, kit trazido de volta ao apagar o evento, FKs entre tenants, item vendido não apaga, SKU, exclusão do tenant);
+  - 3 casos de integração em `tests/inventory.test.ts`;
+  - `tests/browser/inventory.spec.ts`;
+  - `tests/architecture.test.ts` limita o `inventory` a `tenancy`, `entitlements`, `identity`, `notifications` e `planner`, e o `ledger` ganha `inventory`.
+
+**Desvios e decisões da Fase 4 (para revisão):**
+- **Reservas adiadas para a Fase 7:** `inventory_reservations`, `reservation_id` e `order_id` ficaram fora da `0020`, porque dependem dos pedidos. Os tipos `reserve`, `release` e `store_sale` e a coluna `reserved` já existem, com o `check` valendo.
+- **Modelo do saldo:** `stock` = unidades em casa, `away` = unidades em kits, disponível online = `stock − reserved` (como na §2). Enviar para a feira tira de casa e põe em `away`.
+- **Conferência do kit:** para cada tipo ter um efeito fixo, tudo o que estava fora volta (`from_event` com o total), e então saem `manual_sale` (vendido) e `loss` (perdido) com o `event_id`. A view mostra "voltou" como esse total; a tela mostra enviado, vendido, perdido e ainda fora.
+- **Venda na feira com kit fora não mexe no estoque na hora:** quem conta é a conferência, que sugere o número a partir dos lançamentos. Assim a mesma peça não sai duas vezes.
+- **A conferência não cria lançamentos de receita.** O dinheiro continua vindo do que foi lançado. Peças marcadas como vendidas sem lançamento mexem no estoque, mas não na receita.
+- **Itens com histórico não apagam:** uma movimentação ou um lançamento que cite o item bloqueia a exclusão (FK restritiva). O `inventory` não lê a tabela do `ledger`: a exclusão tenta dentro de um savepoint e traduz a violação de FK para 409 `item_has_history`.
+- **Recontagem em vez de ajuste livre:** na tela, "Recontagem" pede o número contado e grava a diferença como `adjustment`.
+- **Vendas não são registradas pela tela de estoque** (só entrada, perda, devolução e recontagem), para não haver venda sem receita. Vendas vêm de Vendas e métricas e do lançamento rápido.
+- **Estorno com produto não devolve unidades sozinho.** Se a peça voltou, o artista registra uma devolução no estoque.
+- **Selo público:** `stock_visibility` é salvo e editável, mas só aparece na página pública com os blocos da Fase 6.
+- **Aviso de estoque baixo:** compara o disponível de cada variante com a marca do item, e avisa só ao cruzar, não a cada venda depois.
+
+**Resultados da Fase 4 (25/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate`;
+  - `pnpm test:sql` (5 blocos);
+  - `pnpm test:unit` (78/78);
+  - `pnpm test` (114/114).
+- E2E contra o compose passam todas as specs funcionais (15 testes): `inventory`, `ledger`, `planner`, `planner-reminders`, `studio-sections`, `creator-tools`, `artist`, `billing`, `creative` e `marketing`. Rodei `docker compose restart api` entre os lotes por causa do limite de cadastro.
+- Os visuais não foram rodados: só há referências `*-linux.png`.
+- Não foram rodados `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: lista de estoque, diálogo do item e conferência do kit no evento.
 
 **Ambiente:**
 - O Docker roda **dentro do WSL `Ubuntu`**. Não está no PATH do Windows e não há Docker Desktop.

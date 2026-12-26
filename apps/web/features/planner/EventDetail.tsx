@@ -1,6 +1,8 @@
 "use client";
+import { EventResult } from "../ledger/EventResult";
+import { EventKit } from "../inventory/EventKit";
 import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { Check, ExternalLink, Images, Trash2, X } from "lucide-react";
+import { CalendarPlus, Check, ExternalLink, Images, Trash2, X } from "lucide-react";
 import { EVENT_PHOTO_LIMIT, eventMoves, type Art, type PlannerEvent } from "@doodallery/shared";
 import { message, type Lang } from "../../shared/lib/copy";
 import { api } from "../../shared/lib/client";
@@ -320,6 +322,10 @@ export function EventDetail({
             )}
           </section>
 
+          <EventKit l={l} site={site} event={event.id} closed={["canceled", "rejected", "skipped"].includes(event.status)} />
+
+          <EventResult l={l} site={site} event={event.id} version={event.version} />
+
           <section>
             <p className={label}>{tr("History", "Histórico")}</p>
             <ol className="space-y-1 text-[12px] text-ink/60">
@@ -342,6 +348,15 @@ export function EventDetail({
           <button type="button" onClick={() => void remove()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] text-[#8a2f25] hover:bg-coral/10">
             <Trash2 className="h-3.5 w-3.5" /> {tr("Delete", "Apagar")}
           </button>
+          {(event.startsOn || event.applicationCloses) && (
+            <a
+              href={"/api/sites/" + site + "/planner/events/" + event.id + "/ics"}
+              download
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[12px] text-ink/65 hover:bg-ink/5 hover:text-ink"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" /> {tr("Add to calendar (.ics)", "Adicionar ao calendário (.ics)")}
+            </a>
+          )}
           <div className="ml-auto flex gap-2">
             <button type="button" className={ghostPill} onClick={onClose}>
               {tr("Cancel", "Cancelar")}

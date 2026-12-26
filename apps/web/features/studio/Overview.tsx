@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import type { Artist, Entitlement, Limits, SiteData } from "./use-draft";
 import { api } from "../../shared/lib/client";
 import { ActivityFeed } from "./ActivityFeed";
+import { Notices } from "./Notices";
 import { Chart, type Report } from "../analytics/Analytics";
 import { Usage, usageWarnings, type BillingState } from "../billing/Billing";
 import { planName } from "../billing/PlanCards";
@@ -383,6 +384,7 @@ export function Overview({ d, l, data, user, limits, ent, brand, address, public
             )}
           </div>
 
+          <Notices l={l} site={data.id} />
           <ActivityFeed l={l} />
           <div className={cn(card, "p-5")}>
             <div className="flex items-center justify-between">
