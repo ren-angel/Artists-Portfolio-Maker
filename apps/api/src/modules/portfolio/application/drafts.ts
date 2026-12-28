@@ -1,11 +1,11 @@
 import { sql, first, rows, type Database } from "@doodallery/db";
-import { initialDraft, type Draft, type templateNames } from "@doodallery/shared";
+import { initialDraft, plans, type Draft, type templateNames } from "@doodallery/shared";
 import type { Config } from "../../../platform/config.ts";
 import { assert } from "../../../platform/errors.ts";
 import { owned } from "../../tenancy/index.ts";
 import { entitlement, limits as planLimits, planOf } from "../../entitlements/index.ts";
 import { prune, usage } from "../../media/index.ts";
-import { assertArtworkAssets, assertPageQuota, checkCreativeChanges } from "../domain/rules.ts";
+import { assertArtworkAssets, assertPageQuota, assertStoreProductQuota, checkCreativeChanges } from "../domain/rules.ts";
 import { readDraft, writeDraft } from "../infrastructure/draft-repository.ts";
 import { recordPageChanges } from "../infrastructure/creative-repository.ts";
 import { syncReleases } from "./releases.ts";
@@ -64,16 +64,16 @@ export function draftService(db: Database, env: Config) {
       return db.transaction(async (tx) => {
         const s = await owned(tx, site, user);
         assert(version === s.version, 409, "conflict");
-        const { limits } = await entitlement(tx, env, user);
-        const stored = await first<{ n: number }>(tx, sql`select count(*)::int as n from pages where site_id=${s.id}`);
-        assertPageQuota(draft.pages.length, stored!.n, limits.pages);
+        const { limits, plan } = await entitlement(tx, env, user);
+        const previous = await readDraft(tx, s);
+        assertPageQuota(draft, previous, limits.pages);
         const assets = await rows<{ id: string; asset: string }>(
           tx,
           sql`select id,asset_id as asset from artworks where site_id=${s.id}`,
         );
         assertArtworkAssets(draft, new Map(assets.map((a) => [a.id, a.asset])));
-        const previous = await readDraft(tx, s);
         checkCreativeChanges(previous, draft, creativeOn, limits.pages * env.CHAPTERS_PER_PLAN_PAGE);
+        assertStoreProductQuota(draft, previous, plans[plan].quotas.storeProducts);
         await recordPageChanges(tx, s.id, version, previous, draft);
         await syncReleases(tx, s, draft);
         await writeDraft(tx, s.id, draft);

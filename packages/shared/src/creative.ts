@@ -74,6 +74,9 @@ export const creativeSchema = z
         available: z.boolean(),
         /** Shown to buyers; fulfilment stays with the external store. */
         format: z.enum(["digital", "physical"]).optional(),
+        /** Sold through the artist's own store (manual orders, phase 7):
+            the cart replaces the external checkout when the store takes orders. */
+        orders: z.boolean().optional(),
       })
       .optional(),
   })
@@ -82,7 +85,7 @@ export const creativeSchema = z
       ctx.addIssue({ code: "custom", message: "invalid_chapters" });
     if ((c.kind === "product") !== Boolean(c.sale))
       ctx.addIssue({ code: "custom", message: "invalid_product" });
-    if (c.sale?.available && !c.sale.checkout)
+    if (c.sale?.available && !c.sale.checkout && !c.sale.orders)
       ctx.addIssue({ code: "custom", message: "missing_checkout" });
     if (new Set(c.chapters.map((h) => h.id)).size !== c.chapters.length)
       ctx.addIssue({ code: "custom", message: "duplicate_chapter" });

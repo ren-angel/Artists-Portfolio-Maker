@@ -7,6 +7,7 @@
 @source "../../entities/portfolio/Portfolio.tsx";
 @source "../../entities/portfolio/LockScreen.tsx";
 @source "../../entities/portfolio/templates";
+@source "../../entities/portfolio/store";
 @source "../../features/studio";
 @source "../../features/editor";
 @source "../../features/creative";
@@ -21,6 +22,7 @@
 @source "../../features/ledger";
 @source "../../features/inventory";
 @source "../../features/spreadsheets";
+@source "../../features/store";
 @source "../../app/subscriptions";
 @source "../../features/analytics";
 @source "../../features/domains";
@@ -411,6 +413,11 @@
 .creative-heading img { max-height: 25rem; object-fit: contain; }
 .creative-cards { grid-template-columns: repeat(auto-fit,minmax(min(12rem,100%),1fr)); }
 .creative-cards img,.creative-carousel img { width: 100%; max-height: 26rem; object-fit: contain; }
+.creative-card { display:grid; gap:.5rem; align-content:start; }
+.creative-cart { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+.creative-cart select,.creative-cart input { border:1px solid currentColor; border-radius:.5rem; padding:.4rem .6rem; background:transparent; }
+.creative-cart input { width:4.5rem; }
+.creative-cart button { border-radius:999px; padding:.5rem 1rem; font-weight:600; background:var(--accent); color:#fff; }
 .creative-cards p { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .creative-chapters a,.reader-controls { display:flex; gap:1rem; align-items:center; justify-content:space-between; padding:.65rem 0; }
 .creative-chapters li { border-bottom:1px solid currentColor; }

@@ -30,6 +30,13 @@ function text(n: Notice, l: Lang) {
     if (n.titleKey === "sold_out") return l === "en" ? `${name} sold out` : `${name} esgotou`;
     return l === "en" ? `${name} is running low: ${left} left` : `${name} está acabando: restam ${left}`;
   }
+  if (n.kind === "order") {
+    const num = "#" + String(n.params.number ?? "");
+    if (n.titleKey === "new_order") return l === "en" ? `New order ${num} from ${n.params.name ?? ""}` : `Novo pedido ${num} de ${n.params.name ?? ""}`;
+    if (n.titleKey === "oversold") return l === "en" ? `Order ${num} was paid but the stock was gone` : `O pedido ${num} foi pago, mas o estoque acabou`;
+    if (n.titleKey === "order_expired") return l === "en" ? `Order ${num} expired unpaid` : `O pedido ${num} expirou sem pagamento`;
+    if (n.titleKey === "order_canceled") return l === "en" ? `The buyer canceled order ${num}` : `O comprador cancelou o pedido ${num}`;
+  }
   return l === "en" ? "Update in your studio" : "Novidade no seu estúdio";
 }
 

@@ -261,8 +261,16 @@ export function CreativeFields({
           <label>
             <input
               type="checkbox"
+              checked={Boolean(sale.orders)}
+              onChange={(e) => patch({ sale: { ...sale, orders: e.target.checked, ...(!e.target.checked && !sale.checkout && { available: false }) } })}
+            />{" "}
+            {tr("Sell through my store (manual orders)", "Vender pela minha loja (pedido manual)")}
+          </label>
+          <label>
+            <input
+              type="checkbox"
               checked={sale.available}
-              disabled={!sale.checkout}
+              disabled={!sale.checkout && !sale.orders}
               onChange={(e) =>
                 patch({ sale: { ...sale, available: e.target.checked } })
               }
@@ -271,8 +279,8 @@ export function CreativeFields({
           </label>
           <p>
             {tr(
-              "Your store handles payment and buyer delivery.",
-              "Sua loja cuida do pagamento e da entrega ao comprador.",
+              "With an external store, it handles payment and delivery. With manual orders, buyers pay you directly and you confirm in Orders.",
+              "Com uma loja externa, ela cuida do pagamento e da entrega. Com pedidos manuais, o comprador paga diretamente a você e você confirma em Pedidos.",
             )}
           </p>
         </fieldset>

@@ -13,6 +13,7 @@ import { creative } from "./templates/Creative";
 import { showcase } from "./templates/Showcase";
 import { story } from "./templates/Story";
 import { commissionBlock, GridBlock } from "./templates/Commission";
+import { businessBlock } from "./templates/Business";
 import { cn } from "../../shared/lib/cn";
 
 export const designs: Record<Template, TemplateDesign> = {
@@ -114,6 +115,7 @@ export function Portfolio(props: Props) {
         </div>
       ) : (
         (creativeBlock(b, ctx) ??
+        businessBlock(b, ctx) ??
         commissionBlock(b, ctx) ??
         (grid ? (
           <GridBlock

@@ -13,3 +13,4 @@ export {
   type PlannerEventFacts,
 } from "./application/events.ts";
 export { sendReminders } from "./application/reminders.ts";
+export { publicEventFigures, publicModules, publicPast, publicUpcoming } from "./application/public.ts";

@@ -16,7 +16,7 @@ import {
   Plus,
   Type,
 } from "lucide-react";
-import { containerChoices, creativeBlockTypes, type Block, type Draft } from "@doodallery/shared";
+import { containerChoices, creativeBlockTypes, limitedPages, type Block, type Draft } from "@doodallery/shared";
 import { t } from "../../shared/lib/copy";
 import { blockName, library, takesArt, takesGallery } from "./blocks";
 import { Lock } from "lucide-react";
@@ -119,7 +119,7 @@ export function LeftRail(
                 <button
                   type="button"
                   onClick={props.onAddPage}
-                  disabled={d.pages.length - 1 >= limits.pages}
+                  disabled={limitedPages(d) >= limits.pages}
                   className="mt-2 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-ink/25 px-2 py-2 text-[11.5px] text-ink/45 hover:border-ink/50 hover:text-ink disabled:opacity-40 disabled:hover:border-ink/25"
                 >
                   <Plus className="h-3 w-3" /> {t(l, "addPage")}

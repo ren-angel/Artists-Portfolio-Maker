@@ -33,6 +33,10 @@ export function config(source = process.env) {
       // email the public. Defaults on in development and off in production
       // until a verified sender is configured.
       AUDIENCE_EMAIL: z.enum(["on", "off"]).default(source.NODE_ENV === "production" ? "off" : "on"),
+      // Manual store orders (cart, checkout, order pages). Off in production
+      // until the buyer and seller texts are reviewed; then only the
+      // showcase mode (external buy links) is offered.
+      STORE_ORDERS: z.enum(["on", "off"]).default(source.NODE_ENV === "production" ? "off" : "on"),
       // In-process ticker for scheduled chapters and the mail outbox. 0
       // disables it (then run `pnpm jobs` every minute from a scheduler).
       SCHEDULER_INTERVAL_SECONDS: z.coerce.number().int().min(0).max(3600).default(60),

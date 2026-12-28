@@ -13,7 +13,7 @@ export async function readCreative(tx: Tx, site: string) {
         'schedule',case when h.release_local is null then null else jsonb_build_object('local',h.release_local,'timeZone',h.release_zone) end,
         'artIds',coalesce((select jsonb_agg(p.art_id order by p.position) from comic_pages p where (p.site_id,p.page_id,p.chapter_id)=(h.site_id,h.page_id,h.id)),'[]'))
         order by h.position) from comic_chapters h where (h.site_id,h.page_id)=(c.site_id,c.page_id)),'[]') as chapters,
-      (select jsonb_strip_nulls(jsonb_build_object('price',p.price,'currency',p.currency,'checkout',p.checkout,'available',p.available,'format',p.format))
+      (select jsonb_strip_nulls(jsonb_build_object('price',p.price,'currency',p.currency,'checkout',p.checkout,'available',p.available,'format',p.format,'orders',p.orders))
         from digital_products p where (p.site_id,p.page_id)=(c.site_id,c.page_id)) as sale
     from creative_pages c where c.site_id=${site}`,
   );
@@ -59,9 +59,9 @@ export async function writeCreative(
     ch->'schedule'->>'local',ch->'schedule'->>'timeZone',(ch->>'releaseAt')::timestamptz from ${chapters}`);
   await tx.execute(sql`insert into comic_pages select ${site},(c->>'page')::uuid,(ch->>'id')::uuid,ord,val::uuid
     from ${chapters}, lateral jsonb_array_elements_text(ch->'artIds') with ordinality a(val,ord)`);
-  await tx.execute(sql`insert into digital_products(site_id,page_id,price,currency,checkout,available,format)
+  await tx.execute(sql`insert into digital_products(site_id,page_id,price,currency,checkout,available,format,orders)
     select ${site},(c->>'page')::uuid,(c->'sale'->>'price')::numeric,
-    c->'sale'->>'currency',c->'sale'->>'checkout',(c->'sale'->>'available')::boolean,c->'sale'->>'format' from ${records} where c ? 'sale'`);
+    c->'sale'->>'currency',c->'sale'->>'checkout',(c->'sale'->>'available')::boolean,c->'sale'->>'format',(c->'sale'->>'orders')::boolean from ${records} where c ? 'sale'`);
 }
 
 export async function recordPageChanges(

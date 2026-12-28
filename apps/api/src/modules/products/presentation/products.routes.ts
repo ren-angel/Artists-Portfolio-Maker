@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { first, sql, type Database, type Tx } from "@doodallery/db";
+import { plans } from "@doodallery/shared";
 import { account } from "../../identity/index.ts";
 import type { Config } from "../../../platform/config.ts";
 import { assert } from "../../../platform/errors.ts";
@@ -65,21 +66,26 @@ export function productRoutes(
       );
       const id = crypto.randomUUID(),
         key = "products/" + site + "/" + id;
+      // C6: private files on every plan, counted against digitalFiles.
+      const assertFileQuota = async (tx: Tx) => {
+        const { plan } = await entitlement(tx, env, u.id);
+        const used = await first<{ n: number }>(
+          tx,
+          sql`select count(*)::int n from product_assets where site_id=${site} and page_id<>${page}`,
+        );
+        assert(used!.n < plans[plan].quotas.digitalFiles, 403, "plan_limit");
+      };
       await db.transaction(async (tx) => {
         await check(tx, site, page, u.id);
-        assert(
-          (await entitlement(tx, env, u.id)).features.privateDownloads,
-          403,
-          "plan_required",
-        );
+        await assertFileQuota(tx);
         await tx.execute(sql`insert into garbage(object_key) values(${key})`);
       });
       return db.transaction(async (tx) => {
         await check(tx, site, page, u.id);
         const image = await optimize(source);
         const bytes = image.master.length;
-        const { limits, features } = await entitlement(tx, env, u.id);
-        assert(features.privateDownloads, 403, "plan_required");
+        await assertFileQuota(tx);
+        const { limits } = await entitlement(tx, env, u.id);
         await tx.execute(
           sql`delete from product_assets where site_id=${site} and page_id=${page}`,
         );

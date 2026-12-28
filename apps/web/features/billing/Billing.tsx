@@ -29,7 +29,8 @@ export type BillingState = {
   plan: PlanId;
   limits: Limits;
   features: Features;
-  usage: { artworks: number; storage: number; pages: number };
+  /** Pages exclude the home and product pages; products use the store quota. */
+  usage: { artworks: number; storage: number; pages: number; products: number };
   subscriptions: Sub[];
   payments: Payment[];
   provider: string;
@@ -45,17 +46,19 @@ const STATUS: Record<Sub["status"], [string, string, string]> = {
   expired: ["Expired", "Expirado", "bg-ink/10"],
 };
 
-export function usageWarnings(l: Lang, b: Pick<BillingState, "limits" | "usage">) {
+export function usageWarnings(l: Lang, b: Pick<BillingState, "plan" | "limits" | "usage">) {
   const tr = (en: string, pt: string) => (l === "en" ? en : pt);
+  const productLimit = plans[b.plan].quotas.storeProducts;
   const rows: [string, number, number, string][] = [
     [tr("Storage", "Armazenamento"), b.usage.storage, b.limits.storage, size(b.usage.storage) + " / " + size(b.limits.storage)],
     [tr("Artworks", "Obras"), b.usage.artworks, b.limits.artworks, b.usage.artworks + " / " + b.limits.artworks],
     [tr("Custom pages", "Páginas"), b.usage.pages, b.limits.pages, b.usage.pages + " / " + b.limits.pages],
+    [tr("Store products", "Produtos da loja"), b.usage.products, productLimit, b.usage.products + " / " + productLimit],
   ];
   return rows.map(([label, used, max, text]) => ({ label, share: max ? used / max : 0, text, over: used > max }));
 }
 
-export function Usage({ l, b }: { l: Lang; b: Pick<BillingState, "limits" | "usage"> }) {
+export function Usage({ l, b }: { l: Lang; b: Pick<BillingState, "plan" | "limits" | "usage"> }) {
   return (
     <div className="space-y-3">
       {usageWarnings(l, b).map((u) => (
@@ -136,6 +139,10 @@ export function Billing({ l, onChange }: { l: Lang; onChange: () => Promise<void
     target &&
     [
       [b.usage.pages > target.limits.pages, tr(`${b.usage.pages} pages (limit ${target.limits.pages})`, `${b.usage.pages} páginas (limite ${target.limits.pages})`)],
+      [
+        b.usage.products > target.quotas.storeProducts,
+        tr(`${b.usage.products} store products (limit ${target.quotas.storeProducts})`, `${b.usage.products} produtos da loja (limite ${target.quotas.storeProducts})`),
+      ],
       [b.usage.artworks > target.limits.artworks, tr(`${b.usage.artworks} artworks (limit ${target.limits.artworks})`, `${b.usage.artworks} obras (limite ${target.limits.artworks})`)],
       [b.usage.storage > target.limits.storage, tr(`${size(b.usage.storage)} stored (limit ${size(target.limits.storage)})`, `${size(b.usage.storage)} armazenados (limite ${size(target.limits.storage)})`)],
     ].filter(([over]) => over);
@@ -226,7 +233,7 @@ export function Billing({ l, onChange }: { l: Lang; onChange: () => Promise<void
             <p className="mt-2 text-[13px] text-paper/70">{tr("You're on the free plan. Upgrade whenever you need more room.", "Você está no plano grátis. Faça upgrade quando precisar de mais espaço.")}</p>
           )}
           <ul className="mt-4 grid gap-1.5 sm:grid-cols-2">
-            {featureRows(l, { id: b.plan, limits: b.limits, features: b.features, prices: null })
+            {featureRows(l, { id: b.plan, limits: b.limits, features: b.features, quotas: plans[b.plan].quotas, prices: null }, catalog)
               .filter(([, included]) => included).map(([label]) =>
                 <li key={label} className="flex items-center gap-2 text-[11.5px] text-paper/80"><Check aria-hidden className="h-3 w-3 shrink-0 text-mint" />{label}</li>)}
           </ul>

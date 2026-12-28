@@ -10,10 +10,20 @@ import { entitlement } from "../../entitlements/index.ts";
 import { draftService } from "../application/drafts.ts";
 import { publicationService } from "../application/publication.ts";
 import { listReleases } from "../application/releases.ts";
+import { businessService } from "../application/business.ts";
+import { PUBLIC_TTL_SECONDS } from "../../../platform/public-cache.ts";
 
 export function siteRoutes(app: FastifyInstance, db: Database, env: Config) {
   const drafts = draftService(db, env);
   const publication = publicationService(db, env);
+  const business = businessService(db, env);
+  /** Signed access grants for protected pages, forwarded by the web server
+      from the visitor's cookies. Responses with grants are never cached. */
+  const grantsOf = (req: { headers: Record<string, unknown> }) =>
+    String(req.headers["x-access-grants"] ?? "")
+      .split(",")
+      .map((g) => g.trim())
+      .filter((g) => g.length > 0 && g.length < 600);
   const versionBody = z.object({ version: z.int().positive() });
 
   app.get("/sites", async (req) => {
@@ -59,13 +69,22 @@ export function siteRoutes(app: FastifyInstance, db: Database, env: Config) {
         series: z.string().max(50).optional(),
       })
       .parse(req.query);
-    // Signed access grants for protected pages, forwarded by the web server
-    // from the visitor's cookies. Responses with grants are never cached.
-    const grants = String(req.headers["x-access-grants"] ?? "")
-      .split(",")
-      .map((g) => g.trim())
-      .filter((g) => g.length > 0 && g.length < 600);
-    return publication.readPublic(h, view, grants);
+    return publication.readPublic(h, view, grantsOf(req));
+  });
+  // Live data for the public business sections (events, numbers, stock
+  // badges). Anonymous answers are the same for everyone: short shared cache.
+  app.get("/public/:handle/business", async (req, reply) => {
+    const h = handle.parse((req.params as { handle: string }).handle);
+    const { data, cacheable } = await business.readPublic(h, grantsOf(req));
+    reply.header(
+      "Cache-Control",
+      cacheable ? `public, max-age=${PUBLIC_TTL_SECONDS}, stale-while-revalidate=60` : "private, no-store",
+    );
+    return data;
+  });
+  app.get("/sites/:site/business/public-preview", async (req) => {
+    const u = await account(db, req, env);
+    return business.preview(u.id, siteId(req));
   });
   app.get("/sites/:site/releases", async (req) => {
     const u = await account(db, req, env);

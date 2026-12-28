@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, Undo2, Redo2, PanelLeft, Rocket, SlidersHorizontal } from "lucide-react";
-import { containerChoices, cleanPageReferences, newBlock, type Block, type Draft, type Features } from "@doodallery/shared";
+import { containerChoices, cleanPageReferences, isBusinessBlock, newBlock, type Block, type BusinessPreview, type Draft, type Features } from "@doodallery/shared";
+import { api } from "../../shared/lib/client";
 import type { Limits, Update } from "../studio/use-draft";
 import { t, type Lang } from "../../shared/lib/copy";
 import { reorder } from "../../shared/lib/reorder";
@@ -36,7 +37,7 @@ export type EditorProps = {
   onResend: () => Promise<void>;
   onUpload: (files: File[]) => void;
   onPreview: (pageId: string) => void;
-  onExit: (tab?: "galleries" | "library" | "pages" | "commissions" | "billing" | "audience") => void;
+  onExit: (tab?: "galleries" | "library" | "pages" | "commissions" | "billing" | "audience" | "visibility" | "events") => void;
   features: Features;
   creativeEnabled?: boolean; flush:()=>Promise<void>;
   /** Page to open first; defaults to the home page. */
@@ -77,6 +78,22 @@ export function Editor(props: EditorProps) {
     [, setTick] = useState(0);
   const page = d.pages.find((p) => p.id === pageId) ?? d.pages[0];
   const block = page.blocks.find((b) => b.id === selected) ?? null;
+
+  // Business sections and stock badges show live data in the canvas: what
+  // would be public right now, and which modules are still private.
+  const [business, setBusiness] = useState<BusinessPreview | null>(null);
+  const wantsBusiness = d.pages.some((p) => p.creative?.kind === "product" || p.blocks.some((b) => isBusinessBlock(b.type)));
+  useEffect(() => {
+    if (!wantsBusiness) return;
+    let live = true;
+    api<BusinessPreview>("/sites/" + props.site + "/business/public-preview").then(
+      (r) => live && setBusiness(r),
+      () => live && setBusiness(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [props.site, wantsBusiness]);
 
   const past = useRef<Snapshot[]>([]),
     future = useRef<Snapshot[]>([]),
@@ -245,6 +262,7 @@ export function Editor(props: EditorProps) {
         <div className="hidden md:flex">{rail}</div>
         <Canvas
           {...props}
+          business={business}
           page={page}
           device={device}
           selected={selected}

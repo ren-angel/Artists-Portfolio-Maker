@@ -4,6 +4,7 @@ import { sql, first, rows, type Database } from "@doodallery/db";
 import { legalDocuments, requiredConsents, type LegalDocument } from "@doodallery/shared";
 import type { Config } from "../../../platform/config.ts";
 import { account } from "../../identity/index.ts";
+import { recordConsent } from "../application/consents.ts";
 import { assert } from "../../../platform/errors.ts";
 import type { Site } from "../../tenancy/index.ts";
 import { readDraft } from "../../portfolio/index.ts";
@@ -27,8 +28,7 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
   app.post("/me/consents", async (req) => {
     const u = await account(db, req, env);
     const { documents } = z.object({ documents: z.array(z.enum(Object.keys(legalDocuments) as [LegalDocument])).min(1) }).parse(req.body);
-    for (const d of documents)
-      await db.execute(sql`insert into consents(user_id,document,version) values(${u.id},${d},${legalDocuments[d]}) on conflict do nothing`);
+    for (const d of documents) await recordConsent(db, u.id, d);
     return { ok: true };
   });
 
@@ -142,6 +142,34 @@ export function complianceRoutes(app: FastifyInstance, db: Database, env: Config
                 created_at as "createdAt",confirmed_at as "confirmedAt" from ledger_imports where site_id=${s.id} order by created_at`,
             ),
             visibility: await rows(tx, sql`select module,public from business_visibility where site_id=${s.id}`),
+            // Store (0022, 0023): settings, coupons and orders as the seller, with the
+            // buyers' details (the artist is their controller) and each order's history.
+            store: {
+              settings: await first(
+                tx,
+                sql`select mode,currency,pending_hours as "pendingHours",instructions,pix_key as "pixKey",whatsapp,refund_policy as "refundPolicy",shipping,
+                  contact_email as "contactEmail",seller_info as "sellerInfo",terms_version_accepted as "termsVersion",terms_accepted_at as "termsAcceptedAt"
+                  from store_settings where site_id=${s.id}`,
+              ),
+              coupons: await rows(
+                tx,
+                sql`select code,percent_bps as "percentBps",amount_cents as "amountCents",max_uses as "maxUses",uses,expires_on::text as "expiresOn",
+                  archived_at as "archivedAt" from coupons where site_id=${s.id} order by created_at`,
+              ),
+              orders: await rows(
+                tx,
+                sql`select o.number,o.payment_state as "paymentState",o.fulfillment_state as "fulfillmentState",o.buyer_name as "buyerName",
+                  o.buyer_email as "buyerEmail",o.buyer_phone as "buyerPhone",o.ship_to as "shipTo",o.shipping_method as "shippingMethod",
+                  o.shipping_cents as "shippingCents",o.subtotal_cents as "subtotalCents",o.discount_cents as "discountCents",o.total_cents as "totalCents",
+                  o.refunded_cents as "refundedCents",o.currency,o.coupon_code as coupon,o.method,o.paid_on::text as "paidOn",o.tracking_code as "trackingCode",
+                  o.oversold,o.terms_version as "buyerTermsVersion",o.created_at as "createdAt",
+                  coalesce((select jsonb_agg(jsonb_build_object('title',i.title,'unitCents',i.unit_cents,'quantity',i.quantity,'digital',i.digital,
+                    'refundedCents',i.refunded_cents) order by i.title) from order_items i where (i.site_id,i.order_id)=(o.site_id,o.id)),'[]') as items,
+                  coalesce((select jsonb_agg(jsonb_build_object('field',l.field,'from',l.from_value,'to',l.to_value,'actor',l.actor,'reason',l.reason,'at',l.at)
+                    order by l.at) from order_log l where (l.site_id,l.order_id)=(o.site_id,o.id)),'[]') as history
+                  from orders o where o.site_id=${s.id} order by o.number`,
+              ),
+            },
             reminderRules: await rows(
               tx,
               sql`select kind,offset_days as "offsetDays",channel,enabled from reminder_rules where site_id=${s.id} order by kind,offset_days`,

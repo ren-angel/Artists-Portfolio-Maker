@@ -451,7 +451,7 @@ test("external product checkout and expiring seller-authorized downloads have in
     assert.equal(download.statusCode, 200, download.body);
     assert.match(String(download.headers["content-disposition"]), /attachment/);
     assert.equal(download.headers["cache-control"], "private, no-store");
-    await h.db.execute(sql`update product_assets set grant_expires=now() where site_id=${a.site}`);
+    await h.db.execute(sql`update download_grants set expires_at=now() where site_id=${a.site}`);
     assert.equal((await h.request("GET", second)).statusCode, 404);
     await h.publish(a, (d) => {
       d.description = "Another draft edit";

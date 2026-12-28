@@ -15,6 +15,7 @@ export type MovementInput = {
   quantity: number;
   eventId?: string | null;
   ledgerEntryId?: string | null;
+  orderId?: string | null;
   note?: string;
   actor?: "user" | "system";
 };
@@ -39,9 +40,9 @@ export async function move(tx: Tx, site: string, m: MovementInput) {
   const next = applyMovement(v, m.kind, m.quantity);
   const r = await first<{ id: string }>(
     tx,
-    sql`insert into inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away,event_id,ledger_entry_id,note,actor)
+    sql`insert into inventory_movements(site_id,variant_id,kind,quantity,d_stock,d_reserved,d_away,event_id,ledger_entry_id,order_id,note,actor)
       values(${site},${m.variantId},${m.kind},${m.quantity},${next.stock - v.stock},${next.reserved - v.reserved},${next.away - v.away},
-        ${m.eventId ?? null},${m.ledgerEntryId ?? null},${m.note ?? ""},${m.actor ?? "user"}) returning id`,
+        ${m.eventId ?? null},${m.ledgerEntryId ?? null},${m.orderId ?? null},${m.note ?? ""},${m.actor ?? "user"}) returning id`,
   );
   if (crossedLow(available(v), available(next), v.low_stock_at)) {
     const label = variantLabel(v.options);

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Eye, EyeOff, GripVertical, Home, MoreHorizontal, Pencil, Plus, Rocket, Trash2 } from "lucide-react";
-import { pageStarters, newBlock, newCreative, cleanPageReferences, type Creative, type Draft } from "@doodallery/shared";
+import { pageStarters, newBlock, newCreative, cleanPageReferences, limitedPages, productPages, type Creative, type Draft } from "@doodallery/shared";
 import { ProductFile } from "./ProductFile";
 import { CreativeFields } from "./CreativeFields";
 import { t, type Lang } from "../../shared/lib/copy";
@@ -20,6 +20,7 @@ export function Pages({
   update,
   l,
   limits, creativeEnabled, chapterLimit, site,flush,privateDownloads,
+  productLimit,
   onEdit,
   only,
 }: {
@@ -27,6 +28,8 @@ export function Pages({
   update: Update;
   l: Lang;
   privateDownloads:boolean;site:string;flush:()=>Promise<void>;limits: Limits; creativeEnabled:boolean; chapterLimit:number;
+  /** Product pages the plan allows (quotas.storeProducts); they do not use the page limit. */
+  productLimit: number;
   onEdit: (pageId: string) => void;
   /** Restricts the view and new pages to one specialist kind. */
   only?: Creative["kind"];
@@ -35,7 +38,6 @@ export function Pages({
   const [menu, setMenu] = useState(""),
     [editing, setEditing] = useState(""),
     [drag, setDrag] = useState<number | null>(null);
-  const full = d.pages.length - 1 >= limits.pages;
   const patch = (id: string, changes: Partial<Draft["pages"][number]>) => update((x) => Object.assign(x.pages.find((p) => p.id === id)!, changes));
   const [chosenKind, setKind] = useState<Creative["kind"] | "page">("page");
   const kind = only ?? chosenKind;
@@ -83,14 +85,18 @@ export function Pages({
     product: {
       title: tr("Shop", "Loja"),
       subtitle: tr(
-        "List artbooks, wallpapers, brushes and downloads on your portfolio. Checkout is handled by your own store; private wallpaper delivery is available on paid plans.",
-        "Liste artbooks, wallpapers, pincéis e downloads no seu portfólio. O pagamento acontece na sua própria loja; a entrega privada de wallpapers está disponível nos planos pagos.",
+        "List artbooks, wallpapers, brushes and downloads on your portfolio. Sell through manual orders on your site (paid to you directly) or link each product to your external store.",
+        "Liste artbooks, wallpapers, pincéis e downloads no seu portfólio. Venda por pedidos manuais no seu site (pagos diretamente a você) ou ligue cada produto à sua loja externa.",
       ),
       empty: tr("No products yet", "Nenhum produto ainda"),
     },
   }[only];
   // Indexes refer to the full page list so reordering keeps navigation order.
   const shown = d.pages.flatMap((page, index) => (!only || page.creative?.kind === only ? [{ page, index }] : []));
+  // Product pages use the store quota; every other page uses the page limit.
+  const products = kind === "product";
+  const left = products ? productLimit - productPages(d) : limits.pages - limitedPages(d);
+  const full = left <= 0;
   const canAdd = !full && (kind === "page" || creativeEnabled);
   const add = () => {
     const id = crypto.randomUUID();
@@ -294,8 +300,12 @@ export function Pages({
         >
           <Plus className="h-3.5 w-3.5" />
           {full
-            ? t(l, "page_limit")
-            : tr(`Add a page, ${limits.pages + 1 - d.pages.length} left`, `Adicionar página, restam ${limits.pages + 1 - d.pages.length}`)}
+            ? products
+              ? tr("You reached your plan's product limit", "Você chegou ao limite de produtos do plano")
+              : t(l, "page_limit")
+            : products
+              ? tr(`Add a product, ${left} left`, `Adicionar produto, restam ${left}`)
+              : tr(`Add a page, ${left} left`, `Adicionar página, restam ${left}`)}
         </button>
       </div>
       )}

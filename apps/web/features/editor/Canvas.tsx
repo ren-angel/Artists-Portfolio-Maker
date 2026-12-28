@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
-import type { Draft } from "@doodallery/shared";
+import type { BusinessPreview, Draft } from "@doodallery/shared";
 import { t } from "../../shared/lib/copy";
 import { Portfolio } from "../../entities/portfolio/Portfolio";
 import { blockName } from "./blocks";
@@ -27,7 +27,9 @@ export function Canvas({
   selected,
   onSelect,
   onAddSection,
+  business,
 }: EditorProps & {
+  business: BusinessPreview | null;
   page: Draft["pages"][number];
   device: Device;
   selected: string | null;
@@ -69,6 +71,7 @@ export function Canvas({
                 brand={brand}
                 base="/preview"
                 path={page.id === d.home ? [] : [page.slug]}
+                business={business}
                 selectBlock={(id) => onSelect(id)}
                 selected={selected ?? undefined}
                 blockLabel={(b) => blockName(l, b.type)}

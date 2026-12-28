@@ -41,6 +41,12 @@ export type Features = {
   analytics: "basic" | "advanced";
   /** csv: import and export CSV. all: also XLSX, Notion ZIP and saved mappings. */
   spreadsheets: "csv" | "all";
+  /** Public "Numbers" sections. basic: 3 numbers, no money, one style.
+      more: 8 numbers, money when picked, all styles. custom: every number
+      and custom labels. See numberTiers in business.ts. */
+  publicNumbers: "basic" | "more" | "custom";
+  /** Checkout, cart and order pages without the platform name (C4). */
+  storeUnbranded: boolean;
 };
 /** Volume quotas for the audience and client tools. The API enforces them. */
 export type Quotas = {
@@ -75,6 +81,13 @@ export type Quotas = {
   importRows: number;
   /** Saved column mappings per site (0 on plans without them). */
   savedMappings: number;
+  /** Product pages the store takes orders for. Over-limit products keep
+      selling after a downgrade; only adding one more is blocked. */
+  storeProducts: number;
+  /** Store coupons that are not archived. */
+  coupons: number;
+  /** Private files attached to digital products (C6: on every plan). */
+  digitalFiles: number;
 };
 export type Plan = { id: PlanId; rank: number; limits: Limits; features: Features; quotas: Quotas };
 export type Price = { amount: number; currency: string };
@@ -86,22 +99,22 @@ export const plans: Record<PlanId, Plan> = {
     id: "free",
     rank: 0,
     limits: { sites: 1, pages: 5, artworks: 50, storage: 200 * MB, upload: 12 * MB },
-    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, emailReminders: false, publicCalendar: false, reports: "basic", appearance: "basic", analytics: "basic", spreadsheets: "csv" },
-    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15, reminderRules: 4, calendarFeeds: 1, ledgerEntriesPerMonth: 150, ledgerAttachments: 20, historyMonths: 12, inventoryItems: 30, variantsPerItem: 3, importRows: 500, savedMappings: 0 },
+    features: { privateDownloads:false, removeBranding: false, mailClub: false, privateSharing: false, customDomain: false, commissions: false, emailReminders: false, publicCalendar: false, reports: "basic", appearance: "basic", analytics: "basic", spreadsheets: "csv", publicNumbers: "basic", storeUnbranded: false },
+    quotas: { requestsPerMonth: 0, subscribers: 100, broadcastsPerMonth: 0, shareLinks: 0, activeEvents: 15, reminderRules: 4, calendarFeeds: 1, ledgerEntriesPerMonth: 150, ledgerAttachments: 20, historyMonths: 12, inventoryItems: 30, variantsPerItem: 3, importRows: 500, savedMappings: 0, storeProducts: 10, coupons: 0, digitalFiles: 3 },
   },
   artist: {
     id: "artist",
     rank: 1,
     limits: { sites: 1, pages: 15, artworks: 350, storage: 2048 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "more", analytics: "basic", spreadsheets: "all" },
-    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150, reminderRules: 10, calendarFeeds: 3, ledgerEntriesPerMonth: 2000, ledgerAttachments: 200, historyMonths: null, inventoryItems: 300, variantsPerItem: 20, importRows: 5000, savedMappings: 10 },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "compare", appearance: "more", analytics: "basic", spreadsheets: "all", publicNumbers: "more", storeUnbranded: true },
+    quotas: { requestsPerMonth: 100, subscribers: 2000, broadcastsPerMonth: 4, shareLinks: 20, activeEvents: 150, reminderRules: 10, calendarFeeds: 3, ledgerEntriesPerMonth: 2000, ledgerAttachments: 200, historyMonths: null, inventoryItems: 300, variantsPerItem: 20, importRows: 5000, savedMappings: 10, storeProducts: 100, coupons: 10, digitalFiles: 50 },
   },
   studio: {
     id: "studio",
     rank: 2,
     limits: { sites: 1, pages: 30, artworks: 1500, storage: 10240 * MB, upload: 12 * MB },
-    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "full", appearance: "advanced", analytics: "advanced", spreadsheets: "all" },
-    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null, reminderRules: 30, calendarFeeds: 10, ledgerEntriesPerMonth: 20000, ledgerAttachments: 2000, historyMonths: null, inventoryItems: 3000, variantsPerItem: 100, importRows: 50000, savedMappings: 50 },
+    features: { privateDownloads:true, removeBranding: true, mailClub: true, privateSharing: true, customDomain: true, commissions: true, emailReminders: true, publicCalendar: true, reports: "full", appearance: "advanced", analytics: "advanced", spreadsheets: "all", publicNumbers: "custom", storeUnbranded: true },
+    quotas: { requestsPerMonth: 500, subscribers: 10000, broadcastsPerMonth: 12, shareLinks: 100, activeEvents: null, reminderRules: 30, calendarFeeds: 10, ledgerEntriesPerMonth: 20000, ledgerAttachments: 2000, historyMonths: null, inventoryItems: 3000, variantsPerItem: 100, importRows: 50000, savedMappings: 50, storeProducts: 1000, coupons: 100, digitalFiles: 500 },
   },
 };
 

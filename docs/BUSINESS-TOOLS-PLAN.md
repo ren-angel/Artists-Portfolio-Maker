@@ -17,7 +17,7 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 **Convenções a seguir:**
 - Bounded contexts com acesso entre módulos só pelo `index.ts`.
 - `owned(tx, site, user)` no início de todo caso de uso com site.
-- Zod em `packages/shared` e migrations versionadas (a próxima é `0022`).
+- Zod em `packages/shared` e migrations versionadas (a próxima é `0024`).
 - `Fault`/`assert` para erros.
 - Textos em PT-BR e EN (`copy.ts`).
 - Dinheiro em centavos inteiros.
@@ -32,9 +32,12 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 | 2. Lembretes e iCal | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Sem migration nova. Correções da revisão incluídas |
 | 3. Vendas, despesas, painel e anexos | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migrations 0018 e 0019 |
 | 4. Estoque | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migration 0020 |
-| 5. Importação e exportação | **concluída em 25/12/2026, aguardando revisão** | Detalhes abaixo. Migration 0021. Inclui sazonalidade e relatório do Studio. Sem commit |
-| 6. Blocos públicos e visibilidade | próxima | A próxima migration é a `0022` |
-| 7–10 | pendentes | |
+| 5. Importação e exportação | **concluída e revisada em 25/12/2026** | Detalhes abaixo. Migration 0021. Inclui sazonalidade e relatório do Studio |
+| 6. Blocos públicos e visibilidade | **concluída e revisada em 26/12/2026** | Detalhes abaixo. Sem migration. Ajuste da revisão ("Fora de estoque") feito junto com a Fase 7. Sem commit |
+| 7. Loja | **concluída em 26/12/2026, aguardando revisão** | Detalhes abaixo. Migration `0022_commerce.sql`. Pedido manual, sem gateway. Sem commit |
+| 8. Documentação da loja e textos legais | **concluída em 28/12/2026, aguardando revisão** | Detalhes abaixo. Migration `0023_store_terms.sql`. `docs/STORE-PAYMENTS.md`. Sem código de gateway. Sem commit |
+| 9. Escada de planos | **concluída em 28/12/2026, aguardando revisão** | Detalhes abaixo. Sem migration. Páginas de produto saem do limite de páginas. Sem commit |
+| 10. Catálogo de editais (opcional) | **não será feita (decisão de 28/12/2026)** | O valor depende de uma lista de feiras e editais curada e mantida, que não existe agora. Fica como ideia futura; `planner_events.catalog_id` continua existindo, sempre nulo. A próxima migration continua sendo `0024` |
 
 **O que a Fase 0 fez:**
 - `ZipWriter` movido para `apps/api/src/platform/zip.ts`. O `migration` reexporta.
@@ -292,12 +295,259 @@ Fontes lidas: `README.md`, `docs/DDD-ARCHITECTURE.md`, `docs/FEATURE-STATUS.md`,
 - Os visuais não foram rodados: só há referências `*-linux.png`. Não foram rodados `test:sql`/`test` dentro do container.
 - Conferido por captura de tela: colunas e valores da importação, revisão (desktop e celular) e o cartão de sazonalidade. As capturas mostraram dois defeitos, já corrigidos: o texto original dos valores de status sumia (largura do select) e "Não Aplicado" era sugerido como "Inscrito".
 
+**O que a Fase 6 fez:**
+- **Sem migration.** A tabela `business_visibility` (0015) e os campos `visibility` do evento e `stock_visibility` do item já existiam. A próxima continua sendo a `0022`.
+- **`packages/shared/src/business.ts`:**
+  - os três blocos (`upcomingEvents`, `pastEvents`, `businessNumbers`) e o módulo de visibilidade de cada um;
+  - o catálogo de números públicos: feiras, cidades, desde, eventos marcados, peças vendidas, vendas, produtos, faturamento e ticket médio, com nomes no singular e no plural;
+  - os níveis por plano e o arredondamento de vitrine `showcaseRound`: dois dígitos à frente, sempre para baixo, dinheiro em reais inteiros, e "+" quando arredondou;
+  - os tipos públicos (`PublicBusiness`, `PublicEvent`, `PublicStock`).
+- **Bloco no schema:** campos opcionais `items` (quantos eventos), `metrics` (lista ordenada `{key, label?}`, sem repetição) e `numberStyle`.
+  - `entitle()` corta os números acima do plano e o estilo em toda leitura pública, sem mexer no draft.
+  - **Planos:** recurso novo `publicNumbers`. Grátis = 3 números, sem dinheiro e sem estilos. Artist = 8, com dinheiro e estilos. Studio = todos, com rótulos próprios.
+- **API:**
+  - leituras públicas filtradas, exportadas pelos `index.ts`: `planner/application/public.ts`, `inventory/application/public.ts` e `ledger/application/public.ts`;
+  - a composição fica em `portfolio/application/business.ts`;
+  - `GET /public/:handle/business` aceita `x-access-grants`. Leitura anônima sai com `Cache-Control: public, max-age=30, stale-while-revalidate=60`; leitura com grant sai `private, no-store`;
+  - `GET /sites/:site/business/public-preview` é só do dono e alimenta o editor e o painel com todos os números do plano e as chaves de visibilidade;
+  - `platform/public-cache.ts` é um cache TTL/LRU de 30 s com 500 sites, chaveado pelo site e conferido contra a revisão publicada. A entrada cai depois do commit quando mudam a visibilidade, um evento (editar ou apagar) ou um item.
+- **Filtros em toda leitura (§7):**
+  - site publicado e dono não restrito, senão 404;
+  - módulo ligado;
+  - registro público;
+  - uma seção do snapshot ativo pedindo o dado.
+  - Página protegida só conta com grant válido para ela.
+  - O selo de estoque vale para páginas de produto à venda (cards e cabeçalho) e só sai quando a rota mostra produto.
+- **Web:**
+  - `entities/portfolio/templates/Business.tsx` desenha as três seções nos quatro templates (pela cadeia de blocos do `Portfolio`) e o `StockLabel`. Uma seção pública sem dado some; no editor, ela mostra o motivo (módulo privado, nenhum evento público, nenhum número).
+  - O SSR busca `publicBusiness` só quando a rota tem seção ou produto, com `revalidate: 30` sem grants e `no-store` com grants.
+  - **Editor:** biblioteca com os três blocos e `BusinessFields`: aviso com links para Visibilidade e Eventos, quantidade de eventos, números com limite do plano e dinheiro travado no Grátis, ordem, estilo, rótulos (Studio) e aviso "acima do plano". O canvas mostra dados reais da prévia.
+  - **Negócio → Visibilidade pública** (`features/planner/PublicVisibility.tsx`): uma chave por módulo, aviso quando falta a seção no site, eventos marcados como públicos, prévia dos números já arredondados e o selo por item ligado a produto. A tela atualiza na hora e recarrega o estado real depois de salvar.
+- **Testes:**
+  - `tests/domain.test.ts` ganhou 3 casos: arredondamento, níveis e `entitle`, e cache TTL;
+  - `tests/render.test.ts` ganhou 1 caso: seções com e sem dados e as notas do editor;
+  - mapa de dependências do `portfolio` atualizado em `tests/architecture.test.ts`;
+  - novo `tests/business-public.test.ts` com 2 casos;
+  - nova spec `tests/browser/business-public.spec.ts`.
+
+**Desvios e decisões da Fase 6 (para revisão):**
+- **Fases 2–5 já estavam commitadas.** O pedido dizia que não estavam, mas o git mostrou os commits `22579bd` e `75436d2` e a árvore limpa no início. Todo o trabalho da Fase 6 está fora de commit.
+- **`storeCatalog` ficou para a Fase 7.** Ele depende da página `store`, que ainda não existe. O selo já aparece em `productCards` e na página de produto.
+- **Catálogo e arredondamento em `packages/shared`, não em `ledger/domain`:** o editor e o painel precisam mostrar o mesmo número que o site. O servidor arredonda antes de responder, então o valor exato nunca sai da API.
+- **Contagens usam todos os eventos, não só os públicos.** "Feiras" e "cidades" contam todos os eventos `attended`; "eventos marcados" conta todos os confirmados. Uma contagem não revela nenhum evento. As listas mostram só os públicos.
+- **O que entra em cada lista:**
+  - próximos eventos: só `approved`, `paid` e `confirmed`, com data e ainda não passados, até 24;
+  - histórico: só `attended`, sem endereço e sem fotos, até 24.
+- **Zero não aparece.** Um número zerado some da seção, e a seção sem nenhum número some do site.
+- **Moeda fixa em BRL.** Ainda não há moeda por site.
+- **O selo público usa o total do item** (soma das variantes contra a marca). O selo do studio olha variante por variante. Um item com várias variantes só mostra "Últimas unidades" quando o total cai.
+- **Cache em duas camadas:** API (30 s, derrubado nas mudanças) e o cache do Next (`revalidate: 30`), que ainda pode segurar até 30 s. É o "cerca de 30 s" da §7, e o painel avisa isso.
+- **Página protegida:** sem grant, as seções dela não pedem nada. Com grant, a leitura é feita na hora e não vai para o cache.
+- **O botão "Tornar eventos públicos" dos feeds continua.** Agora existe o painel, mas o botão ainda é o caminho rápido para o feed público.
+- **Na página de produto, o selo pode aparecer ao lado de "Indisponível".** "Indisponível" é o texto antigo para produto sem link de compra ou marcado como indisponível. Por exemplo: "Últimas 2 unidades · Indisponível". Deixei como está. Fica para decidir na Fase 7: esconder o selo quando o produto está indisponível, ou trocar o texto quando não há link.
+
+**Resultados da Fase 6 (26/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate`;
+  - `pnpm test:sql` (sem bloco novo, porque não há migration);
+  - `pnpm test:unit` (88/88);
+  - `pnpm test` (130/130, com os 2 casos de `business-public`).
+- E2E contra o compose passam todas as specs funcionais (17 testes):
+  - `business-public`, `spreadsheets`, `inventory`, `ledger`, `planner` e `planner-reminders`;
+  - `studio-sections`, `creator-tools`, `artist`, `billing`, `creative` e `marketing`.
+  - Rodei `docker compose restart api` entre os lotes.
+  - Passe os caminhos completos das specs: o filtro `artist` também casa com "Artists-Portfolio-Maker" e roda as visuais. Os `*-win32.png` gerados assim foram apagados.
+- Os visuais não foram rodados: só há referências `*-linux.png`. Não foram rodados `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: painel de visibilidade, editor com o bloco de números e o canvas com dados reais, página pública no celular e o selo na página de produto.
+- As capturas mostraram dois defeitos, já corrigidos:
+  - o painel não tinha título `h1` como as outras abas;
+  - aparecia "1 fairs and events" e "1 cities"; agora o rótulo fica no singular quando o valor é exatamente 1.
+- O E2E mostrou um terceiro defeito, já corrigido: a caixa do evento só mudava depois do recarregamento.
+
+**Revisão da Fase 6 (pedida junto com a Fase 7):**
+- "Esgotado" e "Indisponível" viraram **"Fora de estoque" / "Out of stock"**, no selo, nos cards e na página de produto.
+- Quando há selo de estoque, o texto "Disponível/Fora de estoque" ao lado do preço some: o selo já diz isso. Não aparece mais "Últimas 2 unidades · Indisponível".
+- Em inglês, "Last 1 unit" virou "Last unit", igual ao "Última unidade" do PT.
+- **Moeda:** BRL agora, com USD previsto. Todo valor de dinheiro da loja vem com `currency` (pedido, produto, cotação, cupom em centavos). O banco aceita só `BRL` hoje (`check currency IN ('BRL')`) e o enum `storeCurrencies` também. Abrir USD é ampliar o enum e o check, sem mudar formato.
+
+**O que a Fase 7 fez:**
+- **Migration `0022_commerce.sql`** (uma só; ver desvios):
+  - `download_grants` (C5). O grant manual vivo migra para ela e `product_assets.grant_digest/grant_expires` saem.
+  - `digital_products.orders`: o produto vende pela loja do site.
+  - `store_settings` (modo, moeda, horas de reserva, instruções, chave Pix exibida, WhatsApp, política de reembolso, frete em `jsonb`, `last_number` para numerar pedidos por site, `version`).
+  - `coupons`: exatamente um desconto (percentual ou valor), código único sem diferenciar maiúsculas entre os não arquivados.
+  - `orders`: estados de pagamento e de entrega, `stock_state` (`none/held/consumed/released`), comprador, endereço, valores com os checks `total = subtotal − desconto + frete` e `reembolsado ≤ total`, `access_digest`, `oversold`, `anonymized_at`.
+  - `order_items` (título e preço congelados, `tracked`, `refunded_cents`, `restocked`) e `order_log` (trilha de auditoria).
+  - `inventory_movements.order_id` com FK simples para `orders` (o histórico é append-only).
+- **`packages/shared/src/commerce.ts`:** configuração da loja, frete (único, por UF, retirada), limites (20 linhas, 20 unidades por linha, 3 pedidos pendentes por e-mail), carrinho, cotação, pedido (com honeypot e aceite), estados, `orderStatus()` e rótulos, entradas do studio (confirmar, entrega, reembolso com devolução ao estoque, cupom) e tipos públicos. Planos: recurso `storeUnbranded` e cotas `storeProducts` (10/100/1000), `coupons` (0/10/100) e `digitalFiles` (3/50/500).
+- **Módulo novo `commerce`:**
+  - `domain/money.ts`: desconto (percentual arredonda meio para cima, nunca passa do subtotal), frete, `allocate` (maior resto: as partes sempre somam o total), receita líquida por linha e divisão do reembolso.
+  - `domain/order.ts`: transições de pagamento e de entrega; pedido só digital é entregue ao confirmar.
+  - `application/catalog.ts`: loja pública (site publicado, dono não restrito), produtos à venda e preços ao vivo.
+  - `application/orders.ts`: cotação, pedido (throttle por IP e por e-mail, trava da configuração para numerar, reserva, uso do cupom, log, aviso no app, e-mails para comprador e artista), página do pedido, cancelamento pelo comprador, download, caixa de pedidos, confirmação, entrega, reembolso, CSV, expiração e retenção.
+  - `presentation/commerce.routes.ts`: `GET /public/:handle/store`; rotas `/internal/public/:handle/…` para cotação, pedido, página, cancelamento e download (só com o token interno); studio em `/sites/:site/store/settings|coupons` e `/sites/:site/orders[/export|/:id|/:id/confirm-payment|fulfillment|refund]`.
+- **Estoque (§5):** `inventory/application/orders.ts` reserva no pedido (saldos travados em ordem de `variant_id`), vende o reservado ao confirmar (`store_sale`), libera na expiração ou cancelamento (`release`), vende de novo numa confirmação tardia (ou marca `oversold`) e devolve ao estoque no reembolso (`return`).
+- **Ledger:** `ledger/application/store.ts` implementa o `SaleRecorder`. A venda entra por item, líquida do cupom, com `source='store'`, canal `store` e o vínculo com item e variante; o frete entra como lançamento separado. Reembolsos entram como `refund`. As chaves (`order:<id>:item:<item>`, `order:<id>:refund:<n>:<item>`) impedem lançamento duplicado. O `app.ts` liga as duas pontas: `commerce` não importa `ledger`.
+- **Produtos:** `grants.ts` reescrito sobre `download_grants`. Link manual: 5 min, substitui o anterior. Link de pedido: 5 min, 3 usos, emitido a cada clique na página do pedido, no máximo 50 por item. Reembolso total revoga os links do pedido.
+- **Jobs:** o tick de minuto expira pedidos vencidos (libera o estoque e avisa comprador e artista). A manutenção apaga o endereço 180 dias após a entrega e anonimiza o comprador após 5 anos.
+- **Conta:** excluir a conta com pedido aberto devolve 409 `open_orders`. O export LGPD inclui configuração da loja, cupons e pedidos com itens e histórico.
+- **Web pública:**
+  - páginas `/go/cart` (carrinho e checkout na mesma página), `/go/checkout` (redireciona para o carrinho) e `/go/orders/<id>/<chave>` (`noindex`, `no-referrer`);
+  - handler `/go/store/[action]` repassa cotação, pedido, cancelamento e download para a API com o token interno;
+  - "Adicionar ao carrinho" nos cards e na página do produto quando a loja aceita pedidos (o link externo some nesse caso), botão fixo "Carrinho (n)" e moldura com a paleta do site (sem "Doodallery" nos planos pagos);
+  - a página do produto mostra o preço que o checkout vai cobrar (preço da variante; "a partir de" quando as variantes têm preços diferentes).
+- **Studio:**
+  - **Loja:** bloco "Pedidos e pagamento" (modo vitrine ou pedido manual, Pix, WhatsApp, instruções, horas de reserva, política de reembolso, frete único, por UF e retirada, cupons).
+  - **Negócio → Pedidos:** filtros com contagem, lista, detalhe com confirmar pagamento, preparar, enviar com rastreio, retirado ou entregue, reembolso com devolução ao estoque, cancelar, histórico e exportar CSV.
+  - Produto: caixa "Vender pela minha loja (pedido manual)". "Disponível" passa a valer com link externo **ou** com pedido.
+  - Avisos no app para pedido novo, `oversold`, pedido expirado e pedido cancelado pelo comprador.
+- **Testes:**
+  - `tests/domain.test.ts` ganhou 2 casos: dinheiro (com propriedades de soma exata em 800 casos aleatórios) e transições, `orderStatus` e cota de produtos;
+  - `tests/database.sql` ganhou o bloco da loja: totais, número único, moeda, endereço, reembolso, FK entre tenants, cupom, exclusão em cascata;
+  - `tests/commerce.test.ts` (novo, 2 casos): vitrine sem pedido, cotação com problemas, pedido com reserva e e-mails, **corrida pela última unidade** (exatamente um 200 e um 409), confirmação com baixa e lançamentos, lançamentos da loja imutáveis, expiração, confirmação tardia com e sem estoque (`oversold`), envio com rastreio, reembolso parcial com devolução, CSV, export LGPD, isolamento entre artistas, exclusão de conta bloqueada, cancelamento pelo comprador; entrega digital com link que funciona e morre no reembolso total, limite de pendentes, honeypot, cupom bloqueado no Grátis, flag desligada;
+  - `tests/browser/store.spec.ts` (E2E 2): ver abaixo.
+
+**Desvios e decisões da Fase 7 (para revisão):**
+- **Já existia uma loja no draft.** O código tinha o schema `shop`, a aba "Loja" com `ShopSettings` e o bloco `productCards` ("Catálogo da lojinha"). Por isso **não criei a page kind `store` nem o bloco `storeCatalog`**: o `productCards` é o catálogo e ganhou "Adicionar ao carrinho". A configuração que os pedidos precisam (modo, pagamento, frete) mora no servidor, em `store_settings`, e aparece na mesma aba "Loja".
+- **Uma migration só (`0022_commerce.sql`).** O plano numerava `0020_downloads`, `0021_commerce` e `0022_store_page`, mas `0020` e `0021` já foram usadas nas Fases 4 e 5, e a `store_page` não é necessária (sem page kind nova). Não houve necessidade de índice novo em `revisions`.
+- **Sem `sale.amount` em centavos.** O preço vem do `price_cents` da variante; produto sem item de estoque usa `Math.round(sale.price × 100)`. O servidor sempre recalcula, então a intenção da C3 continua valendo.
+- **Retirada é um texto (`pickupNote`),** não uma lista de `planner_events`: `commerce` não depende de `planner`, e o texto copiado no pedido não muda se o evento mudar.
+- **Links de pedido não reconferem `liveProduct`.** Quem pagou continua baixando mesmo se o produto sair do ar. O que corta o acesso é o reembolso total. O link manual continua exigindo produto publicado e disponível.
+- **C6:** enviar arquivo digital agora vale no Grátis, por cota (`digitalFiles` 3/50/500). Só o **link manual** continua exigindo plano pago. A tela de arquivo e o subtítulo da aba "Loja" foram atualizados.
+- **A cota `storeProducts` (10/100/1000) hoje nunca é a que barra:** o limite de páginas (5/15/30) é menor. A checagem existe no salvamento do draft (com tolerância a downgrade) e é testada no domínio, mas na prática quem limita é o número de páginas. Vale rever na Fase 9 (escada de planos). **Resolvido na Fase 9:** páginas de produto saem do limite de páginas e passam a contar só na cota `storeProducts`.
+- **O selo público pode atrasar até 30 s** depois de um pedido, porque os dados de negócio têm o cache da Fase 6. Carrinho, checkout e o limite de quantidade leem o estoque ao vivo, então ninguém compra além do disponível.
+- **A chave do pedido não é guardada:** ela deriva de `INTERNAL_TOKEN` e do id, e o banco guarda só o digest. Trocar o `INTERNAL_TOKEN` quebra os links já enviados. Isso está no `.env.example` e no `DEPLOYMENT.md`.
+- **Lançamentos da loja não mudam:** venda e reembolso entram com `source='store'` e ficam imutáveis (regra da 0018). Corrigir um erro é registrar reembolso.
+- **Ficaram de fora:** `GET /admin/commerce` (operador) e a seleção de eventos para retirada. A flag `STORE_ORDERS` fica ligada no dev e desligada em produção, como o plano pede.
+- **Arrays em SQL:** o `sql` do drizzle espalha arrays em vários parâmetros, então `any(${lista}::uuid[])` quebrava. Usei `jsonb_array_elements_text`, como o resto do código.
+
+**Resultados da Fase 7 (26/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate` (aplicou a `0022`);
+  - `pnpm test:sql`, com o bloco novo da loja;
+  - `pnpm test:unit` (90/90);
+  - `pnpm test` (134/134, com os 2 casos de `commerce`).
+- E2E contra o compose: as 17 specs funcionais de antes e a nova `store` (18 testes), com `docker compose restart api` entre os lotes. Depois das últimas mudanças no web, rodei de novo `store`, `studio-sections`, `creative` e `business-public`.
+- **E2E 2 (`store.spec.ts`):** o artista liga pedidos manuais na aba Loja; um comprador no celular adiciona o produto ao carrinho e faz o pedido com retirada; a unidade fica reservada e o selo público cai para "Last unit"; o artista confirma o pagamento em Negócio → Pedidos; o estoque baixa (2 → 1); a venda de R$ 45,00 aparece no ledger com a variante; a página do pedido mostra "Paid" sem as instruções de pagamento; "Retirado" fecha o pedido.
+- Os visuais não foram rodados (só há referências `*-linux.png`). Não rodei `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: configuração da loja, checkout no celular, página do pedido no celular e caixa de pedidos com o detalhe aberto.
+- Defeitos que os testes e as capturas mostraram, já corrigidos:
+  - a página do produto mostrava o preço do draft (R$ 30) e o checkout cobrava o da variante (R$ 45);
+  - o link "Adicionado · Ver carrinho" tinha `role="status"` e perdia o papel de link;
+  - arrays passados ao SQL e datas lidas como texto quebravam a loja pública e a página do pedido (500);
+  - "1 items" na lista de pedidos;
+  - a tela de arquivo digital ainda bloqueava o envio no Grátis.
+
+**O que a Fase 8 fez:**
+- **`docs/STORE-PAYMENTS.md` (novo).** Tem sete partes:
+  - como a loja funciona hoje e o que já está pronto para o integrado;
+  - onde cada texto legal aparece;
+  - o que falta para ligar `STORE_ORDERS` em produção;
+  - 11 pontos para revisão jurídica;
+  - LGPD e retenção;
+  - o plano futuro de pagamento integrado (CNPJ, subcontas, split, taxa por plano congelada no pedido, webhooks com deduplicação e releitura, estornos com `splitRefunds`, "verificado pela plataforma", driver `mock`, retenção da taxa e CSP);
+  - a migração do manual para o integrado.
+- **Dois documentos legais novos**, em EN e PT, marcados como rascunho, em `packages/shared/src/legal.ts` (versões) e `apps/web/features/legal/legal.ts` (textos), servidos em `/legal/store-buyer` e `/legal/store-seller`:
+  - **comprador:** o artista é o vendedor; a plataforma não recebe, não confere e não reembolsa; arrependimento em 7 dias (CDC, art. 49); garantia e reembolso pelo artista; nota fiscal pelo artista; LGPD (artista controlador, plataforma operadora) com os prazos de retenção; link do pedido sigiloso;
+  - **vendedor:** venda em nome próprio; pagamento direto e sem taxa; dever de seguir o CDC; contato e dados do vendedor (Decreto 7.962/2013, ponto de revisão); impostos e nota fiscal; reembolsos feitos por ele; papel de controlador na LGPD; o que pode vender; novo aceite quando os termos mudam.
+  - A política de conteúdo (`content`) foi atualizada: a seção "Produtos digitais" agora cita a loja do artista.
+- **Migration `0023_store_terms.sql`:**
+  - `store_settings.terms_version_accepted` e `terms_accepted_at` (os dois vêm juntos, por check);
+  - `contact_email` (até 254 caracteres) e `seller_info` (até 300);
+  - `orders.terms_version`, nulo nos pedidos antigos.
+- **API:**
+  - salvar em modo manual exige `contactEmail` (`400 store_contact_required`) e os termos do vendedor na versão atual (`acceptTerms: true` ou aceite anterior; senão `403 store_terms_required`);
+  - o aceite grava versão e data em `store_settings` e em `consents`, por um `recordConsent` novo exportado pelo `compliance`;
+  - `takesOrders` agora também exige algum aceite registrado;
+  - o pedido grava `terms_version = STORE_BUYER_TERMS`;
+  - a loja pública e a página do pedido levam `contactEmail` e `sellerInfo`; o detalhe do pedido no studio leva `termsVersion`; o export LGPD leva tudo isso.
+- **E-mails:**
+  - os e-mails ao comprador saem com `Reply-To` igual ao contato da loja; o e-mail de pedido novo ao artista sai com `Reply-To` igual ao e-mail do comprador;
+  - "pedido recebido" ganhou o papel do vendedor, o arrependimento, o contato e o link dos termos de compra;
+  - "pedido enviado" ganhou o arrependimento e o contato.
+- **Web:**
+  - checkout com o bloco "Antes de fazer o pedido" (pagamento, vendedor, arrependimento, LGPD, contato e dados do vendedor) e a caixa "Aceito os termos de compra", com link para a origem da plataforma;
+  - página do pedido com o bloco "Vendedor e seus direitos";
+  - Loja → "Pedidos e pagamento" com e-mail de contato, dados do vendedor e o quadro "Termos do vendedor" (resumo em 5 pontos, link, aviso de rascunho e caixa de aceite), ou "Termos do vendedor aceitos em … · versão …";
+  - pedidos no studio mostram "Aceitou os termos de compra · versão";
+  - códigos de erro novos em `copy.ts`.
+- **Docs:** `DEPLOYMENT.md` e `.env.example` apontam para a lista de pendências da §3 do `STORE-PAYMENTS.md`; `DDD-ARCHITECTURE.md` atualizado (`commerce → compliance`).
+- **Testes:**
+  - `tests/commerce.test.ts`: caso novo para contato e aceite (showcase sem exigências, `400`/`403`, loja manual antiga sem aceite fechada, aceite em `consents`, salvamento seguinte sem novo pedido, versão nova pedindo aceite, contato na loja e no pedido, `accept: false` recusado, `terms_version` no pedido e no studio, `Reply-To` nos dois lados e o texto do e-mail);
+  - `tests/domain.test.ts`: dois casos (os e-mails só dizem "responda" quando há contato; os dois documentos existem nas duas línguas com os pontos exigidos e o marcador de revisão);
+  - `tests/database.sql`: bloco da `0023`;
+  - `tests/architecture.test.ts`: `commerce` pode usar `compliance`;
+  - `tests/browser/store.spec.ts`: o salvamento é recusado sem aceite e sem contato; o checkout mostra vendedor, arrependimento, contato e o link dos termos; a página do pedido mostra os direitos; o studio mostra a versão aceita; `/legal/store-buyer` abre como rascunho.
+
+**Desvios e decisões da Fase 8 (para revisão):**
+- **Documentos separados, não seções dos termos de uso.** O comprador não tem conta e nunca aceitou os termos de uso, e só quem vende precisa aceitar os termos do vendedor. **`terms` e `privacy` não mudaram de versão**, porque são aceites obrigatórios e mudar a versão pediria novo aceite a todas as contas. A privacidade ainda precisa citar o papel de operadora e os suboperadores antes de ligar a flag (`STORE-PAYMENTS.md` §3).
+- **Colunas `terms_version_accepted` (nome do plano) mais `terms_accepted_at`,** e o aceite repetido em `consents`. A loja fica com a versão que a libera, e a conta fica com o registro legal que já existia e que já entra no export.
+- **Uma versão nova dos termos não fecha a loja:** só o próximo salvamento em modo manual pede o novo aceite. Fechar até o novo aceite é uma linha em `takesOrders`; a decisão fica para a revisão jurídica (§4.9 do `STORE-PAYMENTS.md`).
+- **Contato obrigatório, dados do vendedor opcionais.** Sem contato, o comprador não teria como exercer o arrependimento nem pedir reembolso (antes só havia o WhatsApp, que é opcional). Os dados de identificação (Decreto 7.962/2013) ficaram num campo livre e opcional: mostrar CPF de pessoa física em público é uma decisão jurídica e de privacidade, e está na §4.4.
+- **`Reply-To` em vez de mostrar o e-mail do artista no corpo de todo e-mail.** As comissões já usavam o mesmo header. O corpo cita o contato só no e-mail de pedido recebido e no de envio.
+- **Links legais na origem da plataforma:** o `proxy.ts` devolve 404 para `/legal` nos hosts dos artistas. Nos planos sem marca, o texto do link não leva o nome da plataforma, mas o endereço é o da plataforma.
+- **`commerce → compliance` é uma dependência nova** (para o `recordConsent`). O teste de ciclos continua passando, porque `compliance` não importa `commerce`.
+- **Correção da Fase 7 encontrada nas capturas:** a página do pedido tinha erro de hidratação em "Itens reservados até", porque o servidor formatava a hora em UTC e o navegador no fuso do comprador. Agora a hora é formatada só no navegador. Também: a mensagem de erro da configuração da loja passa a sumir quando o artista edita um campo.
+- **Numeração:** a `0023` foi usada aqui. O catálogo de editais da Fase 10 (§2, `0023_catalog.sql`) passa a ser `0024`.
+- **Nenhum código de gateway.** O integrado está só no documento.
+
+**Resultados da Fase 8 (28/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck` e `pnpm db:test:migrate` (aplicou a `0023`; o serviço `migrate` do compose também aplicou nos dois bancos);
+  - `pnpm test:sql`, com o bloco novo;
+  - `pnpm test:unit` (92/92);
+  - `pnpm test` (137/137, com os 3 casos de `commerce`).
+- E2E contra o compose: as 13 specs funcionais (18 testes) passam, em lotes de até 4 com `docker compose restart api` entre eles: `store`, `studio-sections`, `creative`, `business-public`, `artist`, `billing`, `creator-tools`, `inventory`, `ledger`, `marketing`, `planner-reminders`, `planner` e `spreadsheets`. Não foram gerados `*-win32.png`.
+- Os visuais não foram rodados (só há referências `*-linux.png`). Não rodei `test:sql`/`test` dentro do container.
+- Conferido por captura de tela: configuração da loja com o quadro de termos, checkout no celular, página do pedido no celular, detalhe do pedido no studio, `/legal/store-buyer` (EN) e `/legal/store-seller` (PT).
+- **Não testado:** a entrega real de e-mail com `Reply-To` (o driver local grava arquivo) e as páginas legais com `LEGAL_ENTITY_NAME`/`SUPPORT_EMAIL` definidos (as capturas mostram os marcadores entre colchetes).
+- `STORE_ORDERS` continua `off` por padrão em produção. A lista do que falta está em `STORE-PAYMENTS.md` §3.
+
+**O que a Fase 9 fez:**
+- **Páginas e produtos contados à parte** (decisão do usuário: "Produtos fora das páginas"):
+  - `limitedPages`, `productPages` e `isProductPage` em `packages/shared/src/index.ts`;
+  - `assertPageQuota(next, previous, limite)` em `portfolio/domain/rules.ts` usa `limitedPages`, com a mesma tolerância a downgrade; `drafts.ts` e `imported.ts` passam o draft anterior em vez de contar linhas da tabela `pages`;
+  - `assertStoreProductQuota` conta **toda** página de produto (antes só as com `sale.orders`);
+  - `GET /billing` devolve `usage.pages` (sem home e sem produtos) e `usage.products`;
+  - no studio: botão e contador de Páginas ("Add a page, N left" ou "Add a product, N left", conforme o tipo), barra lateral do editor, seção de encomendas, uso em "Plano e cobrança" (linha nova "Produtos da loja") e o aviso de downgrade.
+- **Catálogo:** `GET /billing/plans` passa a devolver `quotas` de cada plano e `storeOrders` (`STORE_ORDERS`). `CatalogPlan` ganhou `quotas`.
+- **Comparativo em grupos** (`plan-text.ts` `compareGroups`, `CompareTable.tsx`): Portfólio, Público e clientes, Negócio (eventos, vendas e estoque) e Loja. `null` vira "Ilimitado" e `0` vira "não incluso". Sem `STORE_ORDERS`, somem as linhas de pedidos, cupons e checkout sem marca. A home mostra só o grupo Portfólio, com link para `/pricing#plan-comparison`; `/pricing` e o studio mostram tudo.
+- **Cards dos planos:** linhas de feiras e eventos (com o número de ativos), de loja ("sem taxa por venda" só quando há pedidos) e de relatórios.
+- **Página de preços:** subtítulo novo, selo "Sem taxa por venda" e duas perguntas novas: "A plataforma fica com uma parte das minhas vendas?" e "As ferramentas de negócio estão no plano grátis?" (com os números do catálogo). A resposta sobre downgrade agora cita exportação e produtos acima do limite. O subtítulo dos planos na home também mudou (EN e PT).
+- **Testes:**
+  - `plans.test.ts`: a escada nunca diminui (limites, cotas e recursos, com ordem dos níveis); e todo campo de `quotas` e `features` muda alguma célula do comparativo (render com `renderToStaticMarkup`, com e sem `STORE_ORDERS`, e a versão da home);
+  - `billing.test.ts`: o catálogo leva `quotas` e `storeOrders`; caso novo "product pages use the store product quota, not the page limit" (2 páginas + 10 produtos no Grátis passam, a 3ª página dá `page_limit`, o 11º produto dá `plan_limit`, e apagar um produto libera vaga);
+  - `domain.test.ts`: o teste de cota de páginas foi reescrito com produtos;
+  - E2E: `marketing` (tabela da home sem linhas de negócio e com o link; grupos, loja e FAQ em `/pricing`), `billing` (uso "0 / 100" e linhas do comparativo no studio) e `studio-sections` ("Add a product, 9 left" e o contador de páginas igual depois de criar um produto).
+- **Docs:** `BILLING.md` (tabelas de portfólio e de negócio/loja, regra das páginas, catálogo), `FEATURE-STATUS.md` (seção nova "Business tools") e `DDD-ARCHITECTURE.md` (linhas de Entitlements e Billing).
+
+**Desvios e decisões da Fase 9 (para revisão):**
+- **Produtos fora das páginas.** Mudança de regra: antes, um produto ocupava uma das 5/15/30 páginas, e a cota `storeProducts` só valia para produtos com pedido manual. Agora toda página de produto conta só em `storeProducts` (10/100/1000), com ou sem pedido. Quem já tinha mais de 10 produtos no Grátis continua editando (tolerância a downgrade), mas não cria outro.
+- **`GET /billing` lê `pages` e `creative_pages` direto no SQL.** Já lia `pages` antes. Fazer isso pelo `index.ts` do `portfolio` criaria a dependência `billing → portfolio`, que não existe no mapa. Fica registrado para uma limpeza futura.
+- **O studio pega as cotas de `plans[plano]`** (pacote compartilhado), e não da API. As cotas não têm override por ambiente (só os `MAX_*` dos limites têm), então o valor é o mesmo.
+- **`BILLING.md` estava desatualizado:** dizia que nenhum plano remove "Made with Doodallery", mas Artist e Studio removem desde as ferramentas de criador. Corrigido.
+- **O teste de cobertura achou uma lacuna:** o Mail Club do Grátis (recurso desligado, cota 0) não aparecia. Ganhou linha própria ("Mail Club: inscrições e newsletters").
+- **`FEATURE-STATUS.md` não tinha nada das ferramentas de negócio.** Escrevi a seção inteira (fases 1 a 9), não só a escada.
+- Sem migration nesta fase. A Fase 10 continua com a `0024`.
+
+**Resultados da Fase 9 (28/12/2026, Postgres do compose):**
+- No host passam:
+  - `pnpm lint`, `pnpm typecheck`, `pnpm db:test:migrate` e `pnpm test:sql` (sem bloco novo, porque não há migration);
+  - `pnpm test:unit` (94/94, com os 2 testes novos de `plans.test.ts`);
+  - `pnpm test` (140/140, com o caso novo de `billing`).
+- E2E contra o compose: as 13 specs funcionais (18 testes) passam, em lotes de até 4 com `docker compose restart api` entre eles. Não ficou nenhum `*-win32.png`.
+- **Tropeço no caminho:** uma primeira tentativa de rodar os lotes quebrou os caminhos no espaço de "Murillo Fernandes", e o Playwright rodou todas as specs, inclusive `visual.spec.ts`. Interrompi, apaguei os `*-win32.png` gerados (nenhum era rastreado pelo git) e rodei de novo com os caminhos certos. O resultado acima é da segunda rodada.
+- Conferido por captura de tela: `/pricing` com o comparativo em grupos e as perguntas novas, a home com a tabela resumida e o link, e a aba Loja com "Add a product, 9 left".
+- **Check final (28/12/2026, depois de decidir encerrar na Fase 9):** imagem do compose reconstruída; lint, typecheck, `test:unit` (94/94), `db:test:migrate`, `test:sql` e `pnpm test` (140/140) no host; `test:unit` e `pnpm test` também dentro do container; `pnpm build` (API e web) passa num container Linux avulso; as 13 specs E2E funcionais passam de novo (18 testes). No Windows, `pnpm build` falha antes de compilar, porque o script da web usa `NODE_ENV=production …`, sintaxe que o `cmd` não entende (problema antigo, não do código). O seed criou os quatro portfólios demo no banco de dev.
+- **Não testado:** o comparativo com `STORE_ORDERS=off` só no teste de render (o stack de dev roda com `on`); os visuais de `/pricing` (as referências `*-linux.png` vão ficar desatualizadas e precisam ser regeradas no Linux).
+
 **Ambiente:**
 - O Docker roda **dentro do WSL `Ubuntu`**. Não está no PATH do Windows e não há Docker Desktop.
 - Subir o stack pelo Git Bash: `MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu --cd "/mnt/c/Users/Murillo Fernandes/Desktop/Artists-Portfolio-Maker" -- sh -c 'docker compose up -d --wait'`. Só ponha `MSYS_NO_PATHCONV` na chamada do `wsl.exe`, nunca na do `pnpm`.
 - O WSL desliga a VM quando não há sessão aberta. Durante os testes, mantenha `wsl.exe -d Ubuntu -- sleep infinity` rodando em segundo plano.
 - O Postgres do compose fica em `localhost:5433`, com a mesma senha do `.env`, então `pnpm test` e `pnpm e2e` rodam a partir do Windows.
 - Para E2E a partir do host, use `LOCAL_DATA_DIR=.local/compose-data`. Para rodar dentro do container: `docker compose exec -T api sh -c "cd /app && pnpm test"`.
+- Passe as specs pelo caminho (`tests/browser/artist.spec.ts`): o filtro é uma regex sobre o caminho inteiro, e `artist` casa com a pasta do projeto.
 - Antes de rodar o E2E inteiro, faça `docker compose restart api`: o limite de cadastro (10 a cada 10 min por IP) fica em memória.
 - Testes visuais: só existem referências `*-linux.png`, então falham no Windows. Apague os `*-win32.png` que forem gerados. Testar os visuais dentro do container exigiria instalar o Chromium na imagem.
 - O cluster antigo em `.local/pgdata` também usa a porta 5433. Mantenha-o parado enquanto o compose estiver rodando.
@@ -443,7 +693,7 @@ Convenções: PK `(site_id, id)`, FKs compostas `(site_id, x_id)`, dinheiro em `
 ### 0022_store_page.sql
 Não cria tabela: a page kind `store` mora no draft. A migration só cria os índices auxiliares de `revisions` para achar produto publicado por `page_id`, se o benchmark mostrar necessidade.
 
-### 0023_catalog.sql (fase 10)
+### 0024_catalog.sql (fase 10; era 0023, usada pela Fase 8)
 - `catalog_calls(id, name, organizer, city, url, typical_month, application_window text, fee_cents, notes, tags, source, updated_at)`: tabela de **plataforma**, sem `site_id`.
 - O `planner_events.catalog_id` aponta para ela (`on delete set null`).
 
@@ -647,6 +897,7 @@ Os números são hipóteses configuráveis. "∞" significa sem limite: o códig
 - **Sem taxa por venda nesta versão**, porque a plataforma não processa pagamento. A taxa por plano (`STORE_FEES`) fica no plano futuro (§6.2).
 - **Downgrade:** nada é apagado. Acima da cota, o artista vê, edita, exporta (CSV sempre, em qualquer volume) e arquiva. Só a criação nova fica bloqueada, com o erro `plan_limit` e o aviso discreto "disponível no Artist".
 - Recursos acima do plano que já estão publicados: deixam de ser servidos, mas ficam no draft, como acontece com os blocos de comissão. A exceção são as vendas: um produto da loja acima da cota continua à venda, para não quebrar a loja depois de um downgrade. Só não dá para adicionar produto novo.
+- **Páginas de produto não contam como páginas (decisão da Fase 9).** O limite de páginas (5/15/30) conta as páginas além da home que não são produto. Toda página de produto, à venda por pedido ou não, conta na cota `storeProducts`. As contagens são `limitedPages` e `productPages`, em `@doodallery/shared`.
 - Cada fase acrescenta e **aplica** a sua cota no momento em que entra. A fase 9 cuida da página de preços, do `CompareTable`, de `plan-text.ts`, do `BILLING.md` e da revisão geral.
 
 ---
@@ -707,7 +958,7 @@ Cada fase termina com lint, typecheck, test:unit, os testes de banco e o relató
 7. **Loja.** Page kind `store`, catálogo, carrinho, quote, pedido manual com reserva, teste de concorrência, máquina de estados, "Confirmar pagamento", caixa de pedidos, frete, `download_grants` com grant automático, e-mails, `SaleRecorder` e a flag `STORE_ORDERS`. **E2E 2:** produto com estoque → pedido na loja → artista confirma no studio → estoque baixa → venda no ledger → bloco público atualiza.
 8. **Documentação da loja e textos legais.** `STORE-PAYMENTS.md` com o plano futuro de pagamento integrado (§6.2) e textos de comprador e vendedor (CDC, direito de arrependimento, LGPD, responsabilidade fiscal do artista) em rascunho marcados para revisão. *Sem código de gateway.*
 9. **Escada de planos.** Revisão das cotas, página de preços, comparativos, `BILLING.md`, `FEATURE-STATUS.md` e `DDD-ARCHITECTURE.md`.
-10. **(Opcional) Catálogo de editais.** `catalog_calls`, `pnpm admin catalog import`, tela de busca e o botão "adicionar ao meu planner" (cria uma cópia no tenant com `catalog_id`).
+10. **(Opcional, não será feita: o plano termina na Fase 9) Catálogo de editais.** `catalog_calls`, `pnpm admin catalog import`, tela de busca e o botão "adicionar ao meu planner" (cria uma cópia no tenant com `catalog_id`).
 
 **Fora de escopo (documentado como futuro):**
 - Integrações por API (Notion, Instagram, lojas externas) e OCR de prints.

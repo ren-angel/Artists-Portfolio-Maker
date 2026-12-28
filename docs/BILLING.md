@@ -2,15 +2,44 @@
 
 ## Plans
 
-`packages/shared/src/plans.ts` is the single source for plan limits and features. UI components only render what the API returns from `GET /billing/plans`. The server enforces every limit.
+`packages/shared/src/plans.ts` is the single source for plan limits, features and quotas. `GET /billing/plans` returns all three with the configured prices and a `storeOrders` flag; the pricing page, the home comparison and the studio only render what it returns. The server enforces every limit. A test (`tests/plans.test.ts`) fails if a higher plan has a smaller quota or loses a feature, or if a quota or feature is missing from the comparison.
 
-| Plan | Pages | Artworks | Storage | Custom domain | Commission sections | Appearance | Analytics |
+### Portfolio
+
+| Plan | Pages | Artworks | Storage | Custom domain | Hide platform credit | Appearance | Analytics |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Free | 5 | 50 | 200 MB | - | - | basic | basic, 30 days |
 | Artist | 15 | 350 | 2 GB | ✓ | ✓ | more | basic, 30 days |
 | Studio | 30 | 1,500 | 10 GB | ✓ | ✓ | advanced | advanced, 365 days |
 
-Creator tools add features and quotas to the same plans without changing prices. Artist and Studio unlock the commission request form (100 and 500 requests per 30 days), the digital Mail Club (4 and 12 newsletters per month), private share links (20 and 100) and hiding "Made with Doodallery". Free keeps the platform credit and can still gather up to 100 series followers. Quotas live in `plans.ts` next to limits. See [CREATOR-TOOLS.md](CREATOR-TOOLS.md).
+**Pages** counts the pages besides the home page that are not store products. Product pages are counted by the store product quota instead, so a store never uses up the portfolio's pages (phase 9 decision). `limitedPages` and `productPages` in `@doodallery/shared` are used by the API (`assertPageQuota`, `assertStoreProductQuota`), `GET /billing` usage and the studio counters.
+
+### Audience, business and store
+
+| Quota or feature | Free | Artist | Studio |
+| --- | --- | --- | --- |
+| Commission sections and requests (per 30 days) | - | 100 | 500 |
+| Followers and Mail Club members | 100 | 2,000 | 10,000 |
+| Mail Club newsletters per month | - | 4 | 12 |
+| Private client links | - | 20 | 100 |
+| Active fairs and events | 15 | 150 | unlimited |
+| Reminder rules | 4, in the app | 10, app and email | 30, app and email |
+| Calendar feeds | 1 private | 3, public feed | 10, public feed |
+| Sales and expenses typed per month | 150 | 2,000 | 20,000 |
+| Dashboard history | 12 months | everything | everything |
+| Reports | basic | + comparison, margin | + seasonality, export |
+| Metric screenshots | 20 | 200 | 2,000 |
+| Stock items / variants per item | 30 / 3 | 300 / 20 | 3,000 / 100 |
+| Spreadsheet import (rows, formats, saved mappings) | 500, CSV, - | 5,000, CSV/XLSX/Notion, 10 | 50,000, all, 50 |
+| Public numbers on the site | 3, one style | 8, every style | all, custom labels |
+| Store products | 10 | 100 | 1,000 |
+| Files for digital products | 3 | 50 | 500 |
+| Private download links you send | - | ✓ | ✓ |
+| Coupons | - | 10 | 100 |
+| Checkout without the platform name | - | ✓ | ✓ |
+| Fee per sale | none | none | none |
+
+Creator tools, business tools and the store add features and quotas to the same plans without changing prices. See [CREATOR-TOOLS.md](CREATOR-TOOLS.md) and [BUSINESS-TOOLS-PLAN.md](BUSINESS-TOOLS-PLAN.md) §8. Store orders, coupons and the unbranded checkout appear on the pricing page only where `STORE_ORDERS=on` (see [STORE-PAYMENTS.md](STORE-PAYMENTS.md)); buyers pay the artist directly and the platform takes no part of a sale.
 
 The Free row honours the deployment's `MAX_*` variables. All plans allow one portfolio and the same per-file upload limit.
 
@@ -80,8 +109,8 @@ A browser returning from the invoice page calls `POST /billing/sync`. That also 
 ## Downgrade and grace policy
 
 - No artwork, page, gallery or text is deleted when a plan ends.
-- **Platform credit:** every public portfolio shows "Made with Doodallery" in its footer on every plan. No plan removes it.
-- **Over-limit content:** it stays published and editable. Uploads are blocked while artworks or storage exceed the plan. A draft save cannot add pages while the site is over its page limit, but can keep or reduce them.
+- **Platform credit:** Free portfolios always show "Made with Doodallery". Artist and Studio can hide it; when the plan ends, the credit returns on the next public read.
+- **Over-limit content:** it stays published and editable. Uploads are blocked while artworks or storage exceed the plan. A draft save cannot add pages while the site is over its page limit, but can keep or reduce them. The same holds for product pages against the store product quota. Business records over a quota (events, stock items, monthly entries) stay readable, editable and exportable; only new ones are refused.
 - **Plan-gated output:** commission sections, extra appearance options and section background images remain in the draft and are omitted from what is published and served. `entitle()` runs at publish time and again on every public read.
 - **Custom domains:** they stop routing as soon as the plan no longer includes them. The record is kept so it can be reactivated. The platform subdomain always works.
 - **Grace:** 7 days after a paid period ends without a confirmed renewal (`GRACE_DAYS`).

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp, CalendarDays, ReceiptText, Zap, Package,
+  BookOpen, Users, FolderKanban, ShoppingBag, Inbox, Mail, KeyRound, ArrowDownUp, CalendarDays, ReceiptText, Zap, Package, Eye, ClipboardList,
   ChevronLeft,
   ExternalLink,
   FileText,
@@ -47,6 +47,8 @@ export type Tab =
   | "ledger"
   | "quick"
   | "inventory"
+  | "visibility"
+  | "orders"
   | "audience"
   | "sharing"
   | "migration"
@@ -71,13 +73,15 @@ const CREATE: typeof STUDIO = [
   { id: "projects", icon: FolderKanban, key: "projectsNav" },
   { id: "shop", icon: ShoppingBag, key: "shopNav" },
 ];
-/* Business tools: dashboard, events, sales, stock and quick entry now; store and orders in later phases. */
+/* Business tools: dashboard, events, sales, stock, store orders, quick entry and public visibility. */
 const BUSINESS: typeof STUDIO = [
   { id: "business", icon: LayoutDashboard, key: "businessDashNav" },
   { id: "events", icon: CalendarDays, key: "eventsNav" },
   { id: "ledger", icon: ReceiptText, key: "ledgerNav" },
   { id: "inventory", icon: Package, key: "inventoryNav" },
+  { id: "orders", icon: ClipboardList, key: "ordersNav" },
   { id: "quick", icon: Zap, key: "quickNav" },
+  { id: "visibility", icon: Eye, key: "visibilityNav" },
 ];
 const GROWTH: typeof STUDIO = [
   { id: "audience", icon: Mail, key: "audienceNav" },

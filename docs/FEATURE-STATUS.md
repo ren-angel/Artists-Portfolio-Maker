@@ -1,4 +1,4 @@
-# Feature status · 15 November 2026
+# Feature status · 28 December 2026
 
 "Working" means implemented end to end and exercised by automated tests against local PostgreSQL, local file storage, file mail and the mock billing provider. Nothing here has run against production providers. Test files are in `tests/` (API/unit) and `tests/browser/` (Playwright).
 
@@ -69,6 +69,23 @@ See [CREATOR-TOOLS.md](CREATOR-TOOLS.md). Database-backed suites were written bu
 | Hide "Made with Doodallery" on paid plans | Implemented | Free always shows it | `creator-tools.test.ts` |
 
 \* written, pending a run against a disposable database and dev servers.
+
+## Business tools (24–28 December 2026)
+
+See [BUSINESS-TOOLS-PLAN.md](BUSINESS-TOOLS-PLAN.md). These suites ran against local PostgreSQL and the Docker Compose stack at the end of each phase.
+
+| Feature | Status | Notes | Tests |
+| --- | --- | --- | --- |
+| Fairs and events: deadlines, statuses, checklists | Working | Active events limited by plan (15 / 150 / unlimited) | `planner.test.ts`, `planner.spec.ts` |
+| Reminders in the studio and by email, iCal feeds | Working, externally unverified | Email through local file mail only; email reminders and the public calendar are paid features | `planner.test.ts`, `planner-reminders.spec.ts` |
+| Sales and expenses, dashboard, reports, metric screenshots | Working | Monthly entry quota; report depth by plan | `ledger.test.ts`, `ledger.spec.ts` |
+| Stock: items, variants, movements | Working | | `inventory.test.ts`, `inventory.spec.ts` |
+| Spreadsheet import and export (CSV, XLSX, Notion), seasonality, Studio report | Working | XLSX and Notion on paid plans; CSV export always, in any volume | `spreadsheets.test.ts`, `tabular.test.ts`, `spreadsheets.spec.ts` |
+| Public business blocks (events, numbers, stock) and visibility | Working | | `business-public.test.ts`, `business-public.spec.ts` |
+| Store: cart, manual orders, coupons, stock holds, order emails | Working; **disabled by flag in production** | `STORE_ORDERS`; buyers pay the artist directly; no gateway, no fee per sale | `commerce.test.ts`, `store.spec.ts` |
+| Store buyer and seller terms, seller contact, Reply-To | Partial | Texts are drafts pending legal review ([STORE-PAYMENTS.md](STORE-PAYMENTS.md) §4); real email delivery not tested | `commerce.test.ts`, `domain.test.ts`, `store.spec.ts` |
+| Plan ladder, pricing page and grouped comparison | Working | Every quota and feature is shown; product pages count against the store quota, not the page limit | `plans.test.ts`, `billing.test.ts`, `marketing.spec.ts`, `billing.spec.ts` |
+| Integrated store payments (split) | Missing (deferred) | Needs a company registration (CNPJ), provider and legal work | - |
 
 ## Not implemented
 

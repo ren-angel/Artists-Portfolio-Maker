@@ -52,6 +52,13 @@ test("free account upgrades with a simulated confirmed payment, gains paid featu
   const billing = await (await page.request.get("/api/billing")).json();
   expect(billing.plan).toBe("artist");
   expect(billing.limits.pages).toBe(15);
+  // Phase 9: product pages are counted apart, against the store quota.
+  expect(billing.usage.products).toBe(0);
+  const compare = page.getByRole("table", { name: "Compare plans" });
+  await expect(page.getByText("0 / 100")).toBeVisible();
+  await expect(compare.getByRole("row", { name: /Store products/ })).toContainText("100");
+  await expect(compare.getByRole("row", { name: /Active fairs and events/ })).toContainText("Unlimited");
+  await expect(compare.getByRole("row", { name: /Fee per sale/ })).toContainText("None");
   await page.getByRole("navigation").getByRole("button", { name: "Custom domain" }).click();
   await expect(page.getByRole("button", { name: "Connect domain" })).toBeVisible();
 

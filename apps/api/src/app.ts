@@ -19,9 +19,10 @@ import { audienceRoutes } from "./modules/audience/index.ts";
 import { accessRoutes } from "./modules/access/index.ts";
 import { migrationRoutes } from "./modules/migration/index.ts";
 import { plannerRoutes } from "./modules/planner/index.ts";
-import { ledgerRoutes } from "./modules/ledger/index.ts";
+import { ledgerRoutes, storeSaleRecorder } from "./modules/ledger/index.ts";
 import { inventoryRoutes } from "./modules/inventory/index.ts";
 import { noticeRoutes } from "./modules/notifications/index.ts";
+import { assertNoOpenOrders, commerceRoutes } from "./modules/commerce/index.ts";
 
 /* Composition root: builds adapters from configuration and registers each
    bounded context's routes. Modules communicate only through their index.ts. */
@@ -53,7 +54,10 @@ export async function createApp(
 
   const store = storage(env);
   authRoutes(app, db, env, {
-    beforeDelete: (id) => endAll(db, billing, id),
+    beforeDelete: async (id) => {
+      await assertNoOpenOrders(db, id);
+      await endAll(db, billing, id);
+    },
     releaseAssets: prune,
   });
   complianceRoutes(app, db, env);
@@ -74,16 +78,18 @@ export async function createApp(
   ledgerRoutes(app, db, env, store);
   inventoryRoutes(app, db, env);
   noticeRoutes(app, db, env);
+  // The ledger books store sales through this port (commerce never imports it).
+  commerceRoutes(app, db, env, storeSaleRecorder);
 
   app.get("/health", async (_req, reply) => {
     try {
       // Parse the columns required by the current draft and commercial routes.
       // LIMIT 0 checks compatibility even on an empty portfolio database.
       await db.execute(sql`select s.discoverable,a.details,b.period_end,c.follow,h.release_at,q.status,o.dedupe_key,
-          m.token,n.recipients,x.version,l.token_digest,i.planned,s.time_zone,e.status,t.title_key,g.kind,g.variant_id,pf.namespace,la.platform,ib.away
+          m.token,n.recipients,x.version,l.token_digest,i.planned,s.time_zone,e.status,t.title_key,g.kind,g.variant_id,pf.namespace,la.platform,ib.away,od.stock_state,dg.order_item_id
         from sites s, artworks a, subscriptions b, creative_pages c, product_assets f, comic_chapters h,
           commission_requests q, mail_outbox o, audience_members m, chapter_notices n, protected_items x,
-          share_links l, imports i, planner_events e, app_notices t, ledger_entries g, private_files pf, ledger_attachments la, inventory_balances ib limit 0`);
+          share_links l, imports i, planner_events e, app_notices t, ledger_entries g, private_files pf, ledger_attachments la, inventory_balances ib, orders od, download_grants dg limit 0`);
       return { ok: true, billing: billing.name, live: billing.live };
     } catch {
       return reply.code(503).send({ ok: false });

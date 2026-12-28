@@ -166,3 +166,39 @@ test("creative layouts reject cycles and render a bounded anonymous chapter", ()
   assert.match(home, /Load YouTube player/);
   assert.doesNotMatch(home, /<iframe/);
 });
+
+test("business sections render live data, vanish without it and explain themselves in the editor", () => {
+  const d = initialDraft("Fair stand", "en");
+  const upcoming = newBlock("upcomingEvents");
+  const past = newBlock("pastEvents");
+  const numbers = { ...newBlock("businessNumbers"), metrics: [{ key: "fairs" as const }, { key: "pieces" as const }, { key: "since" as const }, { key: "revenue" as const }] };
+  const cards = newBlock("productCards");
+  const product = { id: crypto.randomUUID(), title: "Zine", slug: "zine", inNav: false, blocks: [], creative: { ...newCreative("product"), visible: true } };
+  d.pages.push(product);
+  d.pages[0].blocks = [upcoming, past, numbers, cards];
+  const business = {
+    upcoming: [{ name: "Feira Plana", city: "São Paulo", address: "Rua Augusta, 1", startsOn: "2027-03-06", endsOn: "2027-03-07", startTime: "10:00", endTime: "18:00" }],
+    past: [{ name: "CCXP", city: "São Paulo", address: "", startsOn: "2025-12-04", endsOn: null, startTime: null, endTime: null }],
+    figures: { fairs: { value: 32, approx: false }, pieces: { value: 1200, approx: true }, since: { value: 2019, approx: false } },
+    stock: { [product.id]: { badge: "low" as const, available: 2 } },
+    currency: "BRL",
+  };
+  const props = { draft: d, site: crypto.randomUUID(), base: "/site/mika" };
+  const html = renderToStaticMarkup(createElement(Portfolio, { ...props, business }));
+  for (const text of ["Where to find me", "Feira Plana", "Rua Augusta, 1 · São Paulo", "10:00–18:00", "CCXP", "2025", "+1,200", "pieces sold", "selling since", "2019", "Figures reported by the artist.", "Last 2 units"])
+    assert.ok(html.includes(text), text);
+  // Revenue was not computed (not allowed or not public), so it is not shown.
+  assert.ok(!html.includes("in sales"));
+  assert.ok(renderToStaticMarkup(createElement(Portfolio, { ...props, business, path: ["zine"] })).includes("Last 2 units"));
+  // Without data (module private, API down) the sections are left out entirely.
+  const bare = renderToStaticMarkup(createElement(Portfolio, props));
+  for (const b of [upcoming, past, numbers]) assert.ok(!bare.includes('data-block="' + b.id + '"'));
+  assert.ok(!bare.includes("Where to find me") && !bare.includes("Last 2 units"));
+  // The editor says why a section is empty.
+  const modules = { events: false, past_events: true, metrics: true, stock: true };
+  const editor = renderToStaticMarkup(
+    createElement(Portfolio, { ...props, business: { ...business, upcoming: null, past: [], modules }, selectBlock: () => {} }),
+  );
+  assert.ok(editor.includes("This part of your business is private"));
+  assert.ok(editor.includes("No public events yet"));
+});

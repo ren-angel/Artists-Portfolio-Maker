@@ -60,6 +60,16 @@ test("studio creative sections are navigable, create their own page kind and sav
   await nav.getByRole("button", { name: "Pages", exact: true }).click();
   await expect(page.getByText("Night train")).toBeVisible();
 
+  // Phase 9: product pages use the store product quota (10 on Free), not the page limit.
+  const addPage = page.getByRole("button", { name: /Add a page, \d+ left/ });
+  const pagesLeft = (await addPage.textContent())!.trim();
+  await nav.getByRole("button", { name: "Shop", exact: true }).click();
+  await page.getByRole("button", { name: "Create the first one" }).click();
+  await expect(page.getByRole("button", { name: "Add a product, 9 left" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("shop-counter.png"), fullPage: true, animations: "disabled" });
+  await nav.getByRole("button", { name: "Pages", exact: true }).click();
+  await expect(addPage).toHaveText(pagesLeft);
+
   // Other sections only list their own kind.
   await nav.getByRole("button", { name: "Characters", exact: true }).click();
   await expect(page.getByText("Night train")).toHaveCount(0);

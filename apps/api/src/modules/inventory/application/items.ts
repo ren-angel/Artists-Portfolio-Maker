@@ -11,6 +11,7 @@ import {
 import type { z } from "zod";
 import type { itemCreate, itemPatch, kitReturn, kitSend, movementCreate, variantCreate, variantPatch } from "@doodallery/shared";
 import { assert } from "../../../platform/errors.ts";
+import { publicBusinessCache } from "../../../platform/public-cache.ts";
 import { owned, type Site } from "../../tenancy/index.ts";
 import { planOf } from "../../entitlements/index.ts";
 import { plannerEventFacts } from "../../planner/index.ts";
@@ -133,7 +134,8 @@ export function inventoryService(db: Database) {
       });
     },
     async update(user: string, site: string, id: string, patch: z.infer<typeof itemPatch>) {
-      return db.transaction(async (tx) => {
+      // A stock badge turned off disappears from the public site at once.
+      const result = await db.transaction(async (tx) => {
         const s = await owned(tx, site, user);
         const cur = await first<{ version: number; archived: boolean; name: string; sku: string; page_id: string | null; art_id: string | null;
           low_stock_at: number | null; stock_visibility: string; notes: string }>(
@@ -161,6 +163,8 @@ export function inventoryService(db: Database) {
           version=version+1,updated_at=now() where site_id=${site} and id=${id}`);
         return loadItem(tx, site, id);
       });
+      publicBusinessCache.delete(site);
+      return result;
     },
     /** Only an item with no movements and no sales can be deleted. */
     async remove(user: string, site: string, id: string) {

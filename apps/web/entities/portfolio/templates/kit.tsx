@@ -7,6 +7,9 @@ import {
   type Block,
   type Draft,
   type Template,
+  type BusinessModule,
+  type PublicBusiness,
+  type PublicStore,
 } from "@doodallery/shared";
 import { t, type Lang } from "../../../shared/lib/copy";
 
@@ -32,7 +35,13 @@ export type PortfolioProps = {
   audience?: boolean;
   selectBlock?: (id: string) => void;
   selected?: string;
+  /** Live data for business sections and stock badges (public pages and
+      the editor preview, which also says which modules are public). */
+  business?: BusinessData | null;
+  /** The live store (prices, stock, whether it takes orders) on public pages. */
+  store?: PublicStore | null;
 };
+export type BusinessData = PublicBusiness & { modules?: Record<BusinessModule, boolean> };
 
 /** Everything a template needs to render real content, without any I/O. */
 export type Ctx = {
@@ -48,6 +57,10 @@ export type Ctx = {
   formAction: ((action: "request" | "follow" | "club" | "unlock") => string) | null;
   /** Live page on a server with audience email on: show follow and signup forms. */
   audience: boolean;
+  business: BusinessData | null;
+  store: PublicStore | null;
+  /** Address prefix of the portfolio ("" on its own host). */
+  base: string;
   year: number;
   arts: Map<string, Art>;
   galleries: Gallery[];
@@ -108,6 +121,8 @@ export function context(
     track = false,
     audience = false,
     selectBlock,
+    business = null,
+    store = null,
   }: PortfolioProps,
   route: Route,
 ): Ctx {
@@ -133,6 +148,10 @@ export function context(
     credit: showsPlatformCredit(d.theme),
     formAction: track && !selectBlock ? (action) => href("/forms/" + action) : null,
     audience: audience && track && !selectBlock,
+    business,
+    // Orders are taken only on live pages, never in previews or the editor.
+    store: track && !selectBlock ? store : null,
+    base,
     year: new Date().getFullYear(),
     arts,
     galleries,

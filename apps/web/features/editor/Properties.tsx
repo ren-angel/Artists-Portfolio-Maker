@@ -15,7 +15,8 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { containerChoices, type Block, type Draft } from "@doodallery/shared";
+import { containerChoices, isBusinessBlock, type Block, type Draft } from "@doodallery/shared";
+import { BusinessFields } from "./BusinessFields";
 import { t } from "../../shared/lib/copy";
 import { paletteOf } from "../../entities/portfolio/Portfolio";
 import { Sparkle } from "../../shared/ui/bits";
@@ -180,6 +181,9 @@ export function Properties({
                     )}
                   </div>
                 )}
+                {isBusinessBlock(block.type) && (
+                  <BusinessFields l={l} block={block} features={features} patch={patch} onExit={onExit} />
+                )}
                 {isCommission(block.type) && (
                   <div className="rounded-lg bg-butter/40 px-2.5 py-2 text-[10.5px] leading-relaxed text-ink/65">
                     {tr("Status, prices, terms and contacts are shared by all commission sections.", "Status, valores, termos e contatos são compartilhados por todas as seções de encomenda.")}{" "}
@@ -196,7 +200,7 @@ export function Properties({
                     )}
                   </div>
                 )}
-                {["hero", "richText", "about", "contact", "cta", "featured", "galleryGrid", "commissionStatus", "commissionPrices", "contactLinks"].includes(block.type) && (
+                {["hero", "richText", "about", "contact", "cta", "featured", "galleryGrid", "commissionStatus", "commissionPrices", "contactLinks", "upcomingEvents", "pastEvents", "businessNumbers"].includes(block.type) && (
                   <Field label={block.type === "hero" ? t(l, "introText") : t(l, "body")}>
                     <textarea
                       value={block.text}

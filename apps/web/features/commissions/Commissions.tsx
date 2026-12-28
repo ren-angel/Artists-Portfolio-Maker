@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpRight, Eye, EyeOff, ImageIcon, Lock, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { newBlock, type Commissions as Settings, type Contact, type Draft } from "@doodallery/shared";
+import { limitedPages, newBlock, type Commissions as Settings, type Contact, type Draft } from "@doodallery/shared";
 import type { Lang } from "../../shared/lib/copy";
 import type { Limits, Update } from "../studio/use-draft";
 import { commissionPrice } from "../../entities/portfolio/commission-price";
@@ -90,7 +90,7 @@ export function Commissions({
   const placed = d.pages.find((p) => p.blocks.some((b) => b.type === "commissionPrices" || b.type === "commissionStatus"));
   const addSections = () => {
     const blocks = [newBlock("commissionStatus"), newBlock("commissionPrices"), newBlock("commissionTerms"), newBlock("contactLinks")];
-    const room = d.pages.length - 1 < limits.pages;
+    const room = limitedPages(d) < limits.pages;
     const id = room ? crypto.randomUUID() : d.home;
     update((x) => {
       if (room) x.pages.push({ id, title: tr("Commissions", "Encomendas"), slug: d.pages.some((p) => p.slug === "commissions") ? "commissions-" + id.slice(0, 4) : "commissions", inNav: true, blocks });

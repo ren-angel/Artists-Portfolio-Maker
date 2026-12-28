@@ -11,6 +11,8 @@ export function PricingPage({ l, catalog, brand }: { l: Lang; catalog: Catalog; 
   const tr = (en: string, pt: string) => (l === "en" ? en : pt);
   const currencies = [...new Set(catalog.plans.flatMap(p =>
     p.prices ? [p.prices.monthly.currency, p.prices.yearly.currency] : []))].join(" / ");
+  const free = catalog.plans.find((p) => p.id === "free");
+  const orders = catalog.storeOrders !== false;
   const faqs: [string, string][] = [
     [tr("Do I need to know how to code?", "Preciso saber programar?"), tr("Choose a template, add your images and arrange sections in the visual editor.", "Escolha um modelo, envie suas imagens e organize as seções no editor visual.")],
     [tr("Can I change templates later?", "Posso trocar de modelo depois?"), tr("Yes. Your pages, galleries and artwork carry over when you switch templates.", "Sim. Suas páginas, galerias e obras acompanham você quando troca de modelo.")],
@@ -27,10 +29,33 @@ export function PricingPage({ l, catalog, brand }: { l: Lang; catalog: Catalog; 
     [
       tr("What happens if I cancel or downgrade?", "E se eu cancelar ou mudar para um plano menor?"),
       tr(
-        "You keep paid features until the end of the period you paid for. Nothing is deleted: if you're above the new limits you can keep editing, and you'll need to remove some content before adding more.",
-        "Você mantém os recursos pagos até o fim do período pago. Nada é apagado: se passar dos novos limites, você continua editando e precisará remover algum conteúdo antes de adicionar mais.",
+        "You keep paid features until the end of the period you paid for. Nothing is deleted: if you're above the new limits you can keep editing and exporting, and you'll need to remove some content before adding more. Store products above the limit keep selling.",
+        "Você mantém os recursos pagos até o fim do período pago. Nada é apagado: se passar dos novos limites, você continua editando e exportando, e precisará remover algum conteúdo antes de adicionar mais. Produtos da loja acima do limite continuam à venda.",
       ),
     ],
+    [
+      tr("Does the platform take a cut of my sales?", "A plataforma fica com uma parte das minhas vendas?"),
+      orders
+        ? tr(
+            "No. Buyers pay you directly (Pix or as you explain) and you confirm the payment in the studio. There is no fee per sale on any plan; paid plans add more products, coupons and a checkout without the platform name.",
+            "Não. O comprador paga diretamente a você (Pix ou como você explicar) e você confirma o pagamento no estúdio. Não há taxa por venda em nenhum plano; os planos pagos trazem mais produtos, cupons e checkout sem o nome da plataforma.",
+          )
+        : tr(
+            "No. Each product links to the store you already use, and there is no fee per sale on any plan.",
+            "Não. Cada produto leva para a loja que você já usa, e não há taxa por venda em nenhum plano.",
+          ),
+    ],
+    ...(free
+      ? ([
+          [
+            tr("Are the business tools on the free plan?", "As ferramentas de negócio estão no plano grátis?"),
+            tr(
+              `Yes, with smaller limits: ${free.quotas.activeEvents ?? "∞"} active fairs and events, ${free.quotas.ledgerEntriesPerMonth} sales and expenses a month, ${free.quotas.inventoryItems} stock items, CSV import and export, and ${free.quotas.storeProducts} store products. Paid plans raise the limits and add email reminders, a public calendar, XLSX and Notion import and comparison reports.`,
+              `Sim, com limites menores: ${free.quotas.activeEvents ?? "∞"} feiras e eventos ativos, ${free.quotas.ledgerEntriesPerMonth} lançamentos por mês, ${free.quotas.inventoryItems} itens de estoque, importação e exportação em CSV e ${free.quotas.storeProducts} produtos na loja. Os planos pagos aumentam os limites e trazem lembretes por e-mail, agenda pública, importação de XLSX e Notion e relatórios com comparação.`,
+            ),
+          ],
+        ] as [string, string][])
+      : []),
     [
       tr("Who owns my artwork?", "De quem são as minhas obras?"),
       tr(`You do. ${brand} never claims ownership of the work you upload.`, `Suas. ${brand} nunca reivindica a propriedade das obras que você envia.`),
@@ -47,13 +72,13 @@ export function PricingPage({ l, catalog, brand }: { l: Lang; catalog: Catalog; 
     <>
       <PageIntro eyebrow={tr("Plans", "Planos")} title={<>{tr("Priced for artists,", "Planos para artistas,")}<br />
         <span className="font-serif italic text-coral">{tr("from your first portfolio.", "desde o primeiro portfólio.")}</span></>}
-        subtitle={tr("Start free with all four templates. Upgrade for a custom domain, commission pages and more room for your work.",
-          "Comece grátis com os quatro modelos. Amplie seu plano para ter domínio próprio, páginas de encomendas e mais espaço para suas obras.")} />
+        subtitle={tr("Start free with all four templates, your fair calendar, sales and stock. Upgrade for a custom domain, commissions, more room and fuller reports.",
+          "Comece grátis com os quatro modelos, sua agenda de feiras, vendas e estoque. Amplie o plano para ter domínio próprio, encomendas, mais espaço e relatórios completos.")} />
       <div className="mx-auto max-w-[1100px] px-5 py-14 lg:py-20">
         <PlanCards l={l} catalog={catalog} href="/auth/register" />
         <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[tr("Start without a card", "Comece sem cartão"), tr("Your artwork stays yours", "As obras são suas"),
-            tr("Cancel in the studio", "Cancele pelo ateliê"), tr("Keep your work on downgrade", "Mantenha suas obras ao reduzir o plano")].map(item =>
+            tr("No fee per sale", "Sem taxa por venda"), tr("Keep your work on downgrade", "Mantenha suas obras ao reduzir o plano")].map(item =>
             <p key={item} className="flex items-center gap-2.5 rounded-xl border border-ink/10 bg-ivory px-4 py-3 text-[12.5px]">
               <Check aria-hidden className="h-3.5 w-3.5 text-coral" />{item}</p>)}
         </div>

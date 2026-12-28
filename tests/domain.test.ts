@@ -13,6 +13,8 @@ import {
   eventStatuses,
   eventTransitions,
   initialDraft,
+  limitedPages,
+  productPages,
   localDate,
   newCreative,
   plannerEventCreate,
@@ -78,12 +80,31 @@ import {
 const fails = (fn: () => unknown, code: string) =>
   assert.throws(fn, (e: unknown) => e instanceof Fault && e.code === code);
 
-test("page quota excludes the home page and never blocks an over-limit site from shrinking", () => {
-  assertPageQuota(6, 1, 5); // home + 5 additional
-  fails(() => assertPageQuota(7, 6, 5), "page_limit");
-  assertPageQuota(9, 9, 5); // downgraded site keeps its pages
-  assertPageQuota(8, 9, 5); // and may reduce them
-  fails(() => assertPageQuota(10, 9, 5), "page_limit");
+test("page quota excludes the home and product pages and never blocks an over-limit site from shrinking", () => {
+  const base = initialDraft("Studio", "en");
+  const page = (kind?: "product" | "comic") => ({
+    id: crypto.randomUUID(),
+    title: "P",
+    slug: "p-" + crypto.randomUUID().slice(0, 8),
+    inNav: false,
+    blocks: [],
+    ...(kind && { creative: newCreative(kind) }),
+  });
+  const withPages = (n: number, products = 0) => ({
+    ...base,
+    pages: [...base.pages, ...Array.from({ length: n }, () => page()), ...Array.from({ length: products }, () => page("product"))],
+  });
+  assert.equal(limitedPages(withPages(5, 3)), 5);
+  assert.equal(productPages(withPages(5, 3)), 3);
+  assertPageQuota(withPages(5), base, 5); // home + 5 additional
+  fails(() => assertPageQuota(withPages(6), withPages(5), 5), "page_limit");
+  assertPageQuota(withPages(5, 12), withPages(5), 5); // products never use the page limit
+  assertPageQuota(withPages(4, 1), withPages(4), 5);
+  fails(() => assertPageQuota(withPages(6, 1), withPages(5, 1), 5), "page_limit");
+  assertPageQuota(withPages(8), withPages(8), 5); // downgraded site keeps its pages
+  assertPageQuota(withPages(7), withPages(8), 5); // and may reduce them
+  fails(() => assertPageQuota(withPages(9), withPages(8), 5), "page_limit");
+  assertPageQuota({ ...withPages(5), pages: withPages(5).pages.map((p) => (p.id === base.home ? { ...p, creative: newCreative("comic") } : p)) }, base, 5);
 });
 
 test("publication requires a verified, unrestricted account", () => {
@@ -554,4 +575,188 @@ test("stock input: variant labels, empty options dropped, recount needs a count"
   assert.ok(!movementCreate.safeParse({ kind: "adjustment", variantId: v, quantity: 2 }).success);
   assert.ok(!movementCreate.safeParse({ kind: "receipt", variantId: v, quantity: 0 }).success);
   assert.ok(!movementCreate.safeParse({ kind: "manual_sale", variantId: v, quantity: 1 }).success); // sales come from the ledger
+});
+
+test("public numbers: showcase rounding keeps exact figures on the server", async () => {
+  const { showcaseRound } = await import("@doodallery/shared");
+  // Below 100 the count is exact; above, two significant digits, rounded down.
+  assert.deepEqual(showcaseRound(32), { value: 32, approx: false });
+  assert.deepEqual(showcaseRound(99), { value: 99, approx: false });
+  assert.deepEqual(showcaseRound(100), { value: 100, approx: false });
+  assert.deepEqual(showcaseRound(156), { value: 150, approx: true });
+  assert.deepEqual(showcaseRound(1234), { value: 1200, approx: true });
+  assert.deepEqual(showcaseRound(98765), { value: 98000, approx: true });
+  assert.deepEqual(showcaseRound(-3), { value: 0, approx: false });
+  // Money: centavos in, whole units rounded, centavos out.
+  assert.deepEqual(showcaseRound(1234567, true), { value: 1200000, approx: true });
+  assert.deepEqual(showcaseRound(4530, true), { value: 4500, approx: true });
+  assert.deepEqual(showcaseRound(9000, true), { value: 9000, approx: false });
+});
+
+test("public numbers: the plan decides how many, money, styles and labels", async () => {
+  const { allowedMetrics, blockSchema, entitle, newBlock } = await import("@doodallery/shared");
+  const list = [{ key: "revenue" as const }, { key: "fairs" as const, label: "feiras" }, { key: "pieces" as const }, { key: "since" as const }, { key: "cities" as const }];
+  // Free: no money, at most three, no labels.
+  assert.deepEqual(allowedMetrics(list, "basic"), [{ key: "fairs" }, { key: "pieces" }, { key: "since" }]);
+  // Artist: money when picked, labels dropped. Studio keeps labels.
+  assert.deepEqual(allowedMetrics(list, "more").map((m) => m.key), ["revenue", "fairs", "pieces", "since", "cities"]);
+  assert.equal(allowedMetrics(list, "more")[1].label, undefined);
+  assert.equal(allowedMetrics(list, "custom")[1].label, "feiras");
+  // A new section starts with three non-money numbers.
+  const b = newBlock("businessNumbers");
+  assert.deepEqual(b.metrics, [{ key: "fairs" }, { key: "pieces" }, { key: "since" }]);
+  // Duplicated metrics are refused by the contract.
+  assert.equal(blockSchema.safeParse({ ...b, metrics: [{ key: "fairs" }, { key: "fairs" }] }).success, false);
+  assert.equal(blockSchema.safeParse({ ...newBlock("upcomingEvents"), items: 25 }).success, false);
+  // entitle() applies on every public read: a downgrade trims, never deletes the draft.
+  const d = initialDraft("Shop");
+  d.pages[0].blocks.push({ ...b, metrics: list, numberStyle: "large" });
+  const free = entitle(d, plans.free.features).pages[0].blocks.at(-1)!;
+  assert.deepEqual([free.metrics?.map((m) => m.key), free.numberStyle], [["fairs", "pieces", "since"], undefined]);
+  const artist = entitle(d, plans.artist.features).pages[0].blocks.at(-1)!;
+  assert.deepEqual([artist.metrics?.length, artist.numberStyle], [5, "large"]);
+  assert.equal(d.pages[0].blocks.at(-1)!.metrics?.length, 5);
+});
+
+test("public cache: entries expire, the oldest goes first, a site can be dropped", async () => {
+  const { TtlCache } = await import("../apps/api/src/platform/public-cache.ts");
+  let now = 0;
+  const c = new TtlCache<number>(2, 1000, () => now);
+  c.set("a", 1);
+  c.set("b", 2);
+  assert.equal(c.get("a"), 1); // a is now the most recent
+  c.set("c", 3);
+  assert.deepEqual([c.get("a"), c.get("b"), c.get("c")], [1, undefined, 3]);
+  now = 1000;
+  assert.equal(c.get("a"), undefined);
+  c.set("d", 4);
+  c.delete("d");
+  assert.equal(c.get("d"), undefined);
+});
+
+/* Store (phase 7): money is whole centavos and always adds up; order states
+   move only the allowed way. */
+test("store money: discounts, shipping, allocation and refunds add up", async () => {
+  const { allocate, allocateRefund, discountFor, netLines, shippingFor } = await import("../apps/api/src/modules/commerce/domain/money.ts");
+  assert.equal(discountFor(4500, { percentBps: 1000, amountCents: null }), 450);
+  assert.equal(discountFor(999, { percentBps: 1250, amountCents: null }), 125, "12.5% of 9.99 rounds half up");
+  assert.equal(discountFor(1000, { percentBps: null, amountCents: 5000 }), 1000, "never more than the subtotal");
+  assert.equal(discountFor(1000, null), 0);
+
+  const ship = { flat: 1500, byState: { RJ: 2000 }, pickup: false, pickupNote: "" };
+  assert.deepEqual(shippingFor(ship, { method: "ship", state: "RJ" }, true), { cents: 2000 });
+  assert.deepEqual(shippingFor(ship, { method: "ship", state: "SP" }, true), { cents: 1500 });
+  assert.deepEqual(shippingFor(ship, { method: "pickup" }, true), { issue: "shipping_unavailable" });
+  assert.deepEqual(shippingFor(ship, { method: "none" }, true), { issue: "shipping_required" });
+  assert.deepEqual(shippingFor({ ...ship, flat: null }, { method: "ship", state: "SP" }, true), { issue: "shipping_unavailable" });
+  assert.deepEqual(shippingFor(ship, { method: "none" }, false), { cents: 0 }, "digital only ships nothing");
+
+  // Property: parts are whole, never negative and add up exactly.
+  let seed = 7;
+  const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  for (let k = 0; k < 500; k++) {
+    const weights = Array.from({ length: 1 + rand(6) }, () => rand(10_000));
+    const total = rand(100_000);
+    const parts = allocate(total, weights);
+    assert.equal(parts.reduce((a, b) => a + b, 0), total);
+    assert.ok(parts.every((p) => Number.isInteger(p) && p >= 0));
+    weights.forEach((w, i) => w === 0 && weights.some((x) => x > 0) && assert.equal(parts[i], 0));
+  }
+  assert.deepEqual(allocate(100, [1, 1, 1]), [34, 33, 33]);
+  assert.deepEqual(netLines([3000, 1500], 450), [2700, 1350]);
+
+  assert.deepEqual(allocateRefund(2000, [4050, 1500]), [1459, 541]);
+  assert.equal(allocateRefund(6000, [4050, 1500]), null);
+  assert.equal(allocateRefund(0, [100]), null);
+  for (let k = 0; k < 300; k++) {
+    const left = Array.from({ length: 1 + rand(5) }, () => rand(5000));
+    const sum = left.reduce((a, b) => a + b, 0);
+    if (!sum) continue;
+    const amount = 1 + rand(sum);
+    const parts = allocateRefund(amount, left)!;
+    assert.equal(parts.reduce((a, b) => a + b, 0), amount);
+    parts.forEach((p, i) => assert.ok(p >= 0 && p <= left[i]));
+  }
+});
+
+test("store orders: payment and fulfillment transitions, status and quotas", async () => {
+  const { assertCanConfirm, assertCanRefund, assertFulfillment, deliveredOnPayment } = await import("../apps/api/src/modules/commerce/domain/order.ts");
+  const { assertStoreProductQuota } = await import("../apps/api/src/modules/portfolio/domain/rules.ts");
+  const { orderStatus } = await import("@doodallery/shared");
+  const code = (f: () => void) => {
+    try {
+      f();
+      return "ok";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  assert.equal(code(() => assertCanConfirm("awaiting")), "ok");
+  assert.equal(code(() => assertCanConfirm("expired")), "ok", "a late payment can still be confirmed");
+  assert.equal(code(() => assertCanConfirm("paid")), "invalid_transition");
+  assert.equal(code(() => assertCanConfirm("canceled")), "invalid_transition");
+  assert.equal(code(() => assertCanRefund("paid", 100, 500, 400)), "ok");
+  assert.equal(code(() => assertCanRefund("paid", 101, 500, 400)), "refund_too_large");
+  assert.equal(code(() => assertCanRefund("awaiting", 1, 500, 0)), "invalid_transition");
+
+  const paid = { payment: "paid" as const, fulfillment: "unfulfilled" as const, method: "ship" as const };
+  assert.equal(code(() => assertFulfillment({ ...paid, payment: "awaiting" }, "shipped")), "payment_first");
+  assert.equal(code(() => assertFulfillment(paid, "shipped")), "ok");
+  assert.equal(code(() => assertFulfillment(paid, "picked_up")), "invalid_transition");
+  assert.equal(code(() => assertFulfillment({ ...paid, fulfillment: "shipped" }, "preparing")), "invalid_transition");
+  assert.equal(code(() => assertFulfillment({ ...paid, fulfillment: "delivered" }, "canceled")), "invalid_transition");
+  assert.equal(code(() => assertFulfillment({ ...paid, payment: "awaiting" }, "canceled")), "ok");
+  assert.equal(deliveredOnPayment([{ digital: true }], "none"), true);
+  assert.equal(deliveredOnPayment([{ digital: true }, { digital: false }], "pickup"), false);
+
+  assert.equal(orderStatus("awaiting", "unfulfilled"), "awaiting_payment");
+  assert.equal(orderStatus("paid", "shipped"), "shipped");
+  assert.equal(orderStatus("partially_refunded", "shipped"), "shipped");
+  assert.equal(orderStatus("partially_refunded", "unfulfilled"), "partially_refunded");
+  assert.equal(orderStatus("paid", "picked_up"), "delivered");
+  assert.equal(orderStatus("refunded", "delivered"), "refunded");
+  assert.equal(orderStatus("paid", "canceled"), "canceled");
+
+  // Product pages (sold by order or only shown): new ones over the plan quota
+  // are refused; a downgrade keeps what is there.
+  const base = initialDraft("Shop", "en");
+  const product = (n: number) => ({ id: crypto.randomUUID(), title: "P" + n, slug: "p" + n, inNav: false, blocks: [], creative: { ...newCreative("product"), sale: { price: 1, currency: "BRL", checkout: "", available: true, orders: n % 2 === 1 } } });
+  const two = { ...base, pages: [...base.pages, product(1), product(2)] };
+  assert.equal(code(() => assertStoreProductQuota(two, base, 2)), "ok");
+  assert.equal(code(() => assertStoreProductQuota(two, base, 1)), "plan_limit");
+  assert.equal(code(() => assertStoreProductQuota(two, two, 1)), "ok", "downgrade tolerance");
+  assert.equal(code(() => assertStoreProductQuota({ ...two, pages: [...two.pages, product(3)] }, two, 1)), "plan_limit");
+});
+
+test("store texts (phase 8): buyer emails name the seller's role, the withdrawal right and the contact only when there is one", async () => {
+  const { buyerPlaced, buyerShipped } = await import("../apps/api/src/modules/commerce/domain/messages.ts");
+  const facts = { number: 7, artist: "Moth & Ink", totalCents: 4500, currency: "BRL", hours: 24, instructions: "", pixKey: "", terms: "https://app.test/legal/store-buyer" };
+  for (const l of ["en", "pt"] as const) {
+    const withContact = buyerPlaced(l, { ...facts, contact: "hello@moth.test" }).text;
+    const without = buyerPlaced(l, { ...facts, contact: "" }).text;
+    assert.match(withContact, /CDC, art\. 49/);
+    assert.ok(withContact.includes("hello@moth.test") && withContact.includes(facts.terms));
+    assert.ok(!/reply|responda/i.test(without), "no 'reply' without a contact: replies would reach the platform");
+    assert.match(buyerShipped(l, { ...facts, tracking: "BR1", contact: "" }).text, /7/);
+  }
+  assert.ok(buyerPlaced("pt", { ...facts, contact: "" }).text.includes("O artista é o vendedor"));
+});
+
+test("store texts (phase 8): buyer and seller terms exist in both languages, marked for review", async () => {
+  const { legal } = await import("../apps/web/features/legal/legal.ts");
+  const { STORE_BUYER_TERMS, STORE_SELLER_TERMS } = await import("@doodallery/shared");
+  for (const lang of ["en", "pt-BR"] as const) {
+    const buyer = legal("store-buyer", lang, "Doodallery")!;
+    const seller = legal("store-seller", lang, "Doodallery")!;
+    assert.equal(buyer.version, STORE_BUYER_TERMS);
+    assert.equal(seller.version, STORE_SELLER_TERMS);
+    const all = (d: typeof buyer) => d.sections.map(([h, b]) => h + " " + b).join("\n");
+    // Withdrawal, controller and processor, fiscal duty, no payment through the platform, refunds by the artist.
+    assert.match(all(buyer), /art\. 49/);
+    assert.match(all(buyer), lang === "en" ? /controller[\s\S]*processor/ : /controlador[\s\S]*operador/);
+    assert.match(all(seller), lang === "en" ? /invoices/ : /nota fiscal/);
+    assert.match(all(seller), lang === "en" ? /never receives, holds, checks or transfers money/ : /nunca recebe, guarda, confere ou transfere dinheiro/);
+    assert.match(all(buyer), lang === "en" ? /cannot refund a payment we never received/ : /não podemos reembolsar um pagamento que nunca recebemos/);
+    assert.match(all(buyer) + all(seller), /REVIEW|REVISÃO/);
+  }
 });

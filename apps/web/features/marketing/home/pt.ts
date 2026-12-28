@@ -258,7 +258,7 @@ export const portuguese: Readonly<Record<string, string>> = {
   Template: "Modelo",
   "Plan details are temporarily unavailable.": "Os detalhes dos planos estão temporariamente indisponíveis.",
   "Pricing and questions": "Preços e perguntas frequentes",
-  "Start free. Choose Artist for your own domain and commissions, or Studio for larger collections and advanced analytics.": "Comece grátis. Escolha Artista para usar domínio próprio e receber encomendas, ou Estúdio para coleções maiores e estatísticas avançadas.",
+  "Start free, with your fair calendar, sales and stock included. Choose Artist for your own domain, commissions and more room, or Studio for larger collections and full reports.": "Comece grátis, com agenda de feiras, vendas e estoque incluídos. Escolha Artista para ter domínio próprio, encomendas e mais espaço, ou Estúdio para coleções maiores e relatórios completos.",
   "Use this template": "Usar este modelo",
   "Demo preview": "Prévia do modelo",
   "work": "obras",

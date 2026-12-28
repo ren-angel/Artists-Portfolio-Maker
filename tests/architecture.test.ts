@@ -115,6 +115,15 @@ test("business modules depend only on the contexts the plan allows", () => {
     notifications: ["tenancy", "identity"],
     ledger: ["tenancy", "entitlements", "identity", "media", "planner", "inventory"],
     inventory: ["tenancy", "entitlements", "identity", "notifications", "planner"],
+    // Public business sections read planner, inventory and ledger; none of
+    // them may import portfolio (the lists above leave it out).
+    portfolio: ["tenancy", "entitlements", "media", "identity", "access", "audience", "planner", "inventory", "ledger"],
+    // The store reserves and sells stock and issues download grants. It
+    // reaches the ledger only through the SaleRecorder port (never ledger
+    // or billing), and nothing it depends on imports it back. Compliance
+    // records the seller terms acceptance (phase 8).
+    commerce: ["tenancy", "entitlements", "identity", "notifications", "inventory", "products", "compliance"],
+    products: ["tenancy", "entitlements", "media", "identity"],
   };
   for (const [module, deps] of Object.entries(allowed))
     for (const file of files(join(modules, module)))

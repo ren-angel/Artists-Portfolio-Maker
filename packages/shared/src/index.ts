@@ -2,6 +2,7 @@ import { z } from "zod";
 import { plans, type Features, type PlanId } from "./plans.ts";
 import { creativeSchema, creativeBlockTypes, youtubeVideoId, checkoutUrl } from "./creative.ts";
 import { awaitingRelease } from "./schedule.ts";
+import { allowedMetrics, blockMetric, businessBlockTypes, defaultMetrics, numberStyles, numberTiers, publicMetrics, PUBLIC_EVENT_LIMIT } from "./business.ts";
 export * from "./creative.ts";
 export * from "./plans.ts";
 export * from "./legal.ts";
@@ -11,9 +12,11 @@ export * from "./audience.ts";
 export * from "./access.ts";
 export * from "./imports.ts";
 export * from "./planner.ts";
+export * from "./commerce.ts";
 export * from "./ledger.ts";
 export * from "./inventory.ts";
 export * from "./tabular.ts";
+export * from "./business.ts";
 
 export const templateNames = [
   "gallery",
@@ -23,6 +26,7 @@ export const templateNames = [
 ] as const;
 export const blockTypes = [
   ...creativeBlockTypes,
+  ...businessBlockTypes,
   "hero",
   "heading",
   "richText",
@@ -139,8 +143,16 @@ export const blockSchema = z
     typography: z.enum(["serif", "sans", "mono"]).optional(),
     /** Studio plan: an artwork shown behind the section. */
     bgArtId: id.nullable().default(null),
+    /** Event sections: how many events the list shows. */
+    items: z.int().min(1).max(PUBLIC_EVENT_LIMIT).optional(),
+    /** "Numbers" sections: the figures the artist chose to publish, in order.
+        Only these are ever computed for the public site. */
+    metrics: z.array(blockMetric).max(publicMetrics.length).optional(),
+    numberStyle: z.enum(numberStyles).optional(),
   })
   .superRefine((b, ctx) => {
+    if (b.metrics && new Set(b.metrics.map((m) => m.key)).size !== b.metrics.length)
+      ctx.addIssue({ code: "custom", message: "duplicate_metric" });
     if (!b.url) return;
     if (
       (b.type === "videoEmbed" && !youtubeVideoId(b.url)) ||
@@ -336,6 +348,7 @@ export function newBlock(type: Block["type"]): Block {
     galleryId: null,
     url: "",
     bgArtId: null,
+    ...(type === "businessNumbers" && { metrics: defaultMetrics.map((key) => ({ key })) }),
   };
 }
 export function initialDraft(
@@ -404,6 +417,15 @@ export function entitle(draft: Draft, features: Features): Draft {
   if (!features.commissions)
     for (const p of d.pages) p.blocks = p.blocks.filter((b) => !commissionBlocks.has(b.type));
   if (!features.removeBranding) delete t.hideBranding;
+  // Public numbers: the plan decides how many, whether money may show and
+  // whether styles and custom labels apply.
+  const tier = numberTiers[features.publicNumbers];
+  for (const p of d.pages)
+    for (const b of p.blocks)
+      if (b.type === "businessNumbers") {
+        b.metrics = allowedMetrics(b.metrics ?? [], features.publicNumbers);
+        if (!tier.styles) delete b.numberStyle;
+      }
   if (!features.mailClub) {
     d.club.mode = "off";
     for (const p of d.pages) p.blocks = p.blocks.filter((b) => b.type !== "mailClub");
@@ -564,3 +586,15 @@ export const pageStarters = {
   sculpture: ["projectShowcase", "comparison"],
   general: ["hero", "featured", "about"],
 } as const satisfies Record<string, readonly Block["type"][]>;
+
+/* Plan room for pages (phase 9, docs/BUSINESS-TOOLS-PLAN.md §8). Product
+   pages are counted by the store quota (`quotas.storeProducts`), not by the
+   page limit, so a store is never capped by the number of portfolio pages.
+   The home page counts toward neither. API and studio use the same counts. */
+type PageLike = { id: string; creative?: { kind: string } | null };
+type DraftLike = { home: string; pages: PageLike[] };
+export const isProductPage = (p: { creative?: { kind: string } | null }) => p.creative?.kind === "product";
+/** Pages that use the plan's page limit: every page but the home and the products. */
+export const limitedPages = (d: DraftLike) => d.pages.filter((p) => p.id !== d.home && !isProductPage(p)).length;
+/** Product pages (the home never is one), counted by the store quota. */
+export const productPages = (d: DraftLike) => d.pages.filter((p) => p.id !== d.home && isProductPage(p)).length;

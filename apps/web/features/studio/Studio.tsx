@@ -2,6 +2,7 @@
 import { studioIntent } from "../../shared/lib/studio-intent";
 import { useEffect, useState, type FormEvent } from "react";
 import { RotateCcw } from "lucide-react";
+import { plans } from "@doodallery/shared";
 import { t, message, type Lang } from "../../shared/lib/copy";
 import { api } from "../../shared/lib/client";
 import { upload } from "../library/upload";
@@ -33,6 +34,9 @@ import { Dashboard } from "../ledger/Dashboard";
 import { Ledger } from "../ledger/Ledger";
 import { QuickEntry } from "../ledger/QuickEntry";
 import { Inventory } from "../inventory/Inventory";
+import { PublicVisibility } from "../planner/PublicVisibility";
+import { StoreSettings } from "../store/StoreSettings";
+import { Orders } from "../store/Orders";
 import { useBrowserTimeZone } from "../planner/TimeZoneField";
 import { planName } from "../billing/PlanCards";
 import { Sparkle } from "../../shared/ui/bits";
@@ -58,6 +62,8 @@ const TITLES: Record<Tab, Parameters<typeof t>[1]> = {
   ledger: "ledgerNav",
   quick: "quickNav",
   inventory: "inventoryNav",
+  visibility: "visibilityNav",
+  orders: "ordersNav",
   audience: "audienceNav",
   sharing: "sharingNav",
   migration: "migrationNav",
@@ -300,10 +306,15 @@ function Workspace({
         <Galleries d={d} update={update} l={l} site={data.id} publicBase={data.published ? publicHref : null} onSave={save} />
       )}
       {tab === "shop" && <ShopSettings d={d} update={update} l={l} />}
+      {tab === "shop" && <StoreSettings l={l} site={data.id} onUpgrade={() => go("billing")} />}
+      {tab === "orders" && <Orders l={l} site={data.id} />}
       {tab === "events" && <Events l={l} site={data.id} artworks={d.artworks} onUpgrade={() => go("billing")} />}
       {tab === "business" && <Dashboard l={l} site={data.id} onQuick={() => go("quick")} onUpgrade={() => go("billing")} />}
       {tab === "ledger" && <Ledger l={l} site={data.id} onQuick={() => go("quick")} onUpgrade={() => go("billing")} />}
       {tab === "quick" && <QuickEntry l={l} site={data.id} />}
+      {tab === "visibility" && (
+        <PublicVisibility l={l} site={data.id} d={d} onEditor={() => go("editor")} onEvents={() => go("events")} onInventory={() => go("inventory")} />
+      )}
       {tab === "inventory" && (
         <Inventory
           l={l}
@@ -318,6 +329,7 @@ function Workspace({
           key={tab}
           only={CREATIVE_TABS[tab as keyof typeof CREATIVE_TABS]}
           privateDownloads={ent.features.privateDownloads} site={data.id} flush={flush} creativeEnabled={!!data.creativeEnabled} chapterLimit={limits.pages*(data.chaptersPerPage??2)}
+          productLimit={plans[ent.plan].quotas.storeProducts}
           d={d}
           update={update}
           l={l}

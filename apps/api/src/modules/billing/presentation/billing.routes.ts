@@ -17,10 +17,14 @@ export function billingRoutes(app: FastifyInstance, db: Database, env: Config, p
   app.get("/billing/plans", async () => ({
     provider: provider.name,
     live: provider.live,
+    // Manual store orders are offered only where STORE_ORDERS is on, so the
+    // pricing page never advertises what this server does not sell.
+    storeOrders: env.STORE_ORDERS === "on",
     plans: Object.values(plans).map((p) => ({
       id: p.id,
       limits: limits(env, p.id),
       features: p.features,
+      quotas: p.quotas,
       prices: p.id === "free" ? null : env.prices[p.id],
     })),
     methods: {
@@ -33,9 +37,15 @@ export function billingRoutes(app: FastifyInstance, db: Database, env: Config, p
   app.get("/billing", async (req) => {
     const u = await account(db, req, env);
     const e = await entitlement(db, env, u.id);
-    const site = await first<{ id: string; pages: number }>(
+    // Pages under the page limit (not the home, not products) and product
+    // pages, which use the store quota instead (phase 9).
+    const site = await first<{ id: string; pages: number; products: number }>(
       db,
-      sql`select s.id,(select count(*)::int from pages p where p.site_id=s.id) as pages from sites s where owner_id=${u.id} order by created_at limit 1`,
+      sql`select s.id,
+          (select count(*)::int from pages p where p.site_id=s.id and p.id<>s.home
+            and not exists(select from creative_pages c where (c.site_id,c.page_id)=(p.site_id,p.id) and c.kind='product')) as pages,
+          (select count(*)::int from creative_pages c where c.site_id=s.id and c.page_id<>s.home and c.kind='product') as products
+        from sites s where owner_id=${u.id} order by created_at limit 1`,
     );
     const used = site ? await db.transaction((tx) => usage(tx, site.id)) : { art: 0, bytes: 0 };
     const subscriptions = await rows<Record<string,unknown>>(
@@ -51,7 +61,7 @@ export function billingRoutes(app: FastifyInstance, db: Database, env: Config, p
     );
     return {
       ...e,
-      usage: { artworks: Number(used.art), storage: Number(used.bytes), pages: Math.max(0, (site?.pages ?? 1) - 1) },
+      usage: { artworks: Number(used.art), storage: Number(used.bytes), pages: site?.pages ?? 0, products: site?.products ?? 0 },
       subscriptions: subscriptions.map(s => ({...s, periodEnd:s.periodEnd ? new Date(String(s.periodEnd)).toISOString() : null})),
       payments,
       provider: provider.name,

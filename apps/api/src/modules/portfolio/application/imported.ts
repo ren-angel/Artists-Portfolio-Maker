@@ -1,4 +1,4 @@
-import { sql, first, type Tx } from "@doodallery/db";
+import { sql, type Tx } from "@doodallery/db";
 import { draftSchema, newCreative, type Draft } from "@doodallery/shared";
 import type { Config } from "../../../platform/config.ts";
 import { assert } from "../../../platform/errors.ts";
@@ -54,8 +54,6 @@ export async function addImported(
     draft.galleries.push({ id, title: input.title, slug, description: input.description, visible: false, cover, artIds });
   } else {
     const { limits } = await entitlement(tx, env, user);
-    const stored = await first<{ n: number }>(tx, sql`select count(*)::int n from pages where site_id=${s.id}`);
-    assertPageQuota(draft.pages.length + 1, stored!.n, limits.pages);
     draft.pages.push({
       id,
       title: input.title,
@@ -64,6 +62,7 @@ export async function addImported(
       creative: { ...newCreative("project"), visible: false, description: input.description, cover, artIds },
       blocks: [],
     });
+    assertPageQuota(draft, previous, limits.pages);
     checkCreativeChanges(previous, draft, env.CREATIVE_TOOLS === "on", limits.pages * env.CHAPTERS_PER_PLAN_PAGE);
   }
   const next = draftSchema.parse(draft);

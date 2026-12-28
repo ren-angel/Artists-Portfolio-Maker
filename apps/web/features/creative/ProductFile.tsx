@@ -43,14 +43,12 @@ export function ProductFile({
       }}
     >
       <summary>{tr("Private download", "Download privado")}</summary>
-      {!entitled && (
-        <p>
-          {tr(
-            "Artist and Studio plans include private wallpaper delivery.",
-            "Os planos Artista e Estúdio incluem entrega privada de papéis de parede.",
-          )}
-        </p>
-      )}
+      <p>
+        {tr(
+          "Orders from your own store deliver this file automatically after you confirm the payment.",
+          "Pedidos da sua própria loja entregam este arquivo sozinhos depois que você confirma o pagamento.",
+        )}
+      </p>
       <fieldset disabled={busy} className="space-y-2">
         <p>
           {tr(
@@ -60,7 +58,6 @@ export function ProductFile({
         </p>
         <input
           aria-label={tr("Private artwork file", "Arquivo de arte privado")}
-          disabled={!entitled}
           type="file"
           accept="image/png,image/jpeg,image/webp"
           onChange={(e) => {
@@ -90,9 +87,10 @@ export function ProductFile({
             </p>
             <p>
               {tr(
-                "After checking the order in your store, issue a five-minute buyer link. Issuing another link replaces the previous one.",
-                "Após conferir o pedido na sua loja, gere um link de cinco minutos para o comprador. Um novo link substitui o anterior.",
+                "Sold somewhere else? After checking the order, issue a five-minute buyer link. Issuing another link replaces the previous one.",
+                "Vendeu em outro lugar? Após conferir o pedido, gere um link de cinco minutos para o comprador. Um novo link substitui o anterior.",
               )}
+              {!entitled && " " + tr("Manual links come with the Artist and Studio plans.", "Links manuais vêm com os planos Artista e Estúdio.")}
             </p>
             <button
               disabled={!entitled}

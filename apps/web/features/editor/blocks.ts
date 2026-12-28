@@ -25,6 +25,9 @@ export const library: { type: Block["type"]; hint: readonly [string, string] }[]
   { type: "commissionPrices", hint: ["Types and prices", "Tipos e valores"] },
   { type: "commissionTerms", hint: ["Rules and terms", "Regras e termos"] },
   { type: "mailClub", hint: ["Newsletter or club by post", "Clube por e-mail ou correio"] },
+  { type: "upcomingEvents", hint: ["Fairs you will be at", "Feiras em que você vai estar"] },
+  { type: "pastEvents", hint: ["Your fair history", "Seu currículo de feiras"] },
+  { type: "businessNumbers", hint: ["Fairs, pieces sold, since when", "Feiras, peças vendidas, desde quando"] },
   ...creativeBlockTypes.map(type=>({type,hint:["",""] as const})),
 ];
 

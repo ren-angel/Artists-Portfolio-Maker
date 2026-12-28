@@ -3,3 +3,5 @@
    events; the planner never imports the ledger. */
 export { ledgerRoutes } from "./presentation/ledger.routes.ts";
 export { expireLedgerImports } from "./application/imports.ts";
+export { publicLedgerFigures } from "./application/public.ts";
+export { storeSaleRecorder, type SaleRecorder } from "./application/store.ts";

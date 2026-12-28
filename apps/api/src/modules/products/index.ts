@@ -3,4 +3,12 @@
    credentials are never used for artist sales. Other contexts issue grants
    through the application functions exported here. */
 export { productRoutes } from "./presentation/products.routes.ts";
-export { issueManualGrant, liveProduct, resolveDownload, type GrantedFile } from "./application/grants.ts";
+export {
+  issueManualGrant,
+  issueOrderGrant,
+  liveProduct,
+  pagesWithFiles,
+  resolveDownload,
+  revokeOrderGrants,
+  type GrantedFile,
+} from "./application/grants.ts";

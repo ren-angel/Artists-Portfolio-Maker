@@ -503,3 +503,139 @@ BEGIN
  IF NOT EXISTS(SELECT FROM ledger_imports WHERE site_id=other) THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
 END $$;
 ROLLBACK;
+
+-- Phase 7: the store. Order totals must add up, refunds stay within the
+-- total, a coupon is a percent or an amount (never both), items belong to an
+-- order of the same tenant, order numbers are unique per site, movements
+-- that point at an order keep it, and deleting the account removes it all.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); v uuid := gen_random_uuid();
+ s uuid := gen_random_uuid(); other uuid := gen_random_uuid();
+ home uuid := gen_random_uuid(); other_home uuid := gen_random_uuid();
+ o uuid; theirs uuid;
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture'),(v,v||'@example.test','B','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'m-'||s,'Store',home),(other,v,'m-'||other,'Other',other_home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]'),(other,other_home,'Home','home',1,true,'[]');
+ INSERT INTO store_settings(site_id) VALUES(s);
+ INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,discount_cents,shipping_cents,total_cents,currency,access_digest)
+   VALUES(s,1,'Bia','b@example.test','pickup',3000,300,0,2700,'BRL','d1') RETURNING id INTO o;
+ INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+   VALUES(other,1,'Cai','c@example.test','none',100,100,'BRL','d2') RETURNING id INTO theirs;
+ BEGIN
+   INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+     VALUES(s,2,'X','x@example.test','none',1000,900,'BRL','d3');
+   RAISE EXCEPTION 'total that does not add up accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+     VALUES(s,1,'X','x@example.test','none',100,100,'BRL','d4');
+   RAISE EXCEPTION 'duplicate order number accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+     VALUES(s,3,'X','x@example.test','none',100,100,'USD','d5');
+   RAISE EXCEPTION 'currency outside the list accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+     VALUES(s,4,'X','x@example.test','ship',100,100,'BRL','d6');
+   RAISE EXCEPTION 'shipping without an address accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE orders SET refunded_cents=2701 WHERE site_id=s AND id=o;
+   RAISE EXCEPTION 'refund above the total accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ INSERT INTO order_items(site_id,order_id,page_id,title,unit_cents,quantity) VALUES(s,o,home,'Print',1500,2);
+ BEGIN
+   INSERT INTO order_items(site_id,order_id,page_id,title,unit_cents,quantity) VALUES(s,theirs,home,'Print',100,1);
+   RAISE EXCEPTION 'item attached to another tenant order';
+ EXCEPTION WHEN foreign_key_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE order_items SET refunded_cents=3001 WHERE site_id=s AND order_id=o;
+   RAISE EXCEPTION 'item refund above its value accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ INSERT INTO coupons(site_id,code,percent_bps) VALUES(s,'MOTH10',1000);
+ BEGIN
+   INSERT INTO coupons(site_id,code,percent_bps,amount_cents) VALUES(s,'BOTH',1000,100);
+   RAISE EXCEPTION 'coupon with two discounts accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   INSERT INTO coupons(site_id,code,amount_cents) VALUES(s,'moth10',100);
+   RAISE EXCEPTION 'duplicate coupon code (any case) accepted';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ INSERT INTO order_log(site_id,order_id,field,from_value,to_value,actor) VALUES(s,o,'payment','','awaiting','buyer');
+ DELETE FROM users WHERE id=u;
+ SET CONSTRAINTS ALL IMMEDIATE;
+ IF EXISTS(SELECT FROM orders WHERE site_id=s) OR EXISTS(SELECT FROM order_items WHERE site_id=s) OR EXISTS(SELECT FROM coupons WHERE site_id=s)
+    OR EXISTS(SELECT FROM order_log WHERE site_id=s) OR EXISTS(SELECT FROM store_settings WHERE site_id=s) THEN
+   RAISE EXCEPTION 'incomplete store deletion';
+ END IF;
+ IF NOT EXISTS(SELECT FROM orders WHERE site_id=other) THEN RAISE EXCEPTION 'other tenant damaged'; END IF;
+END $$;
+ROLLBACK;
+
+-- Phase 8: store terms. The accepted seller terms version and its time come
+-- together; contact and seller details have a length limit; an order keeps
+-- the buyer terms version, and orders from before 0023 have none.
+BEGIN;
+DO $$
+DECLARE
+ u uuid := gen_random_uuid(); s uuid := gen_random_uuid(); home uuid := gen_random_uuid(); o uuid;
+BEGIN
+ INSERT INTO users(id,email,display_name,password_hash) VALUES(u,u||'@example.test','A','fixture');
+ INSERT INTO sites(id,owner_id,handle,title,home) VALUES(s,u,'t-'||s,'Store',home);
+ INSERT INTO pages VALUES(s,home,'Home','home',1,true,'[]');
+ INSERT INTO store_settings(site_id) VALUES(s);
+ IF (SELECT terms_version_accepted IS NOT NULL OR contact_email <> '' OR seller_info <> '' FROM store_settings WHERE site_id=s) THEN
+   RAISE EXCEPTION 'store settings start with terms or contact';
+ END IF;
+ BEGIN
+   UPDATE store_settings SET terms_version_accepted='2026-12-draft' WHERE site_id=s;
+   RAISE EXCEPTION 'terms version without acceptance time accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE store_settings SET terms_accepted_at=now() WHERE site_id=s;
+   RAISE EXCEPTION 'acceptance time without terms version accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE store_settings SET terms_version_accepted='',terms_accepted_at=now() WHERE site_id=s;
+   RAISE EXCEPTION 'empty terms version accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ UPDATE store_settings SET terms_version_accepted='2026-12-draft',terms_accepted_at=now(),contact_email='a@example.test',seller_info='A · SP' WHERE site_id=s;
+ BEGIN
+   UPDATE store_settings SET seller_info=repeat('x',301) WHERE site_id=s;
+   RAISE EXCEPTION 'long seller details accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ BEGIN
+   UPDATE store_settings SET contact_email=repeat('x',255) WHERE site_id=s;
+   RAISE EXCEPTION 'long contact email accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+ INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest,terms_version)
+   VALUES(s,1,'Bia','b@example.test','none',100,100,'BRL','t-'||s,'2026-12-draft') RETURNING id INTO o;
+ INSERT INTO orders(site_id,number,buyer_name,buyer_email,shipping_method,subtotal_cents,total_cents,currency,access_digest)
+   VALUES(s,2,'Old','o@example.test','none',100,100,'BRL','t2-'||s);
+ IF (SELECT terms_version FROM orders WHERE site_id=s AND number=2) IS NOT NULL THEN RAISE EXCEPTION 'older order got a terms version'; END IF;
+ BEGIN
+   UPDATE orders SET terms_version=repeat('x',41) WHERE site_id=s AND id=o;
+   RAISE EXCEPTION 'long buyer terms version accepted';
+ EXCEPTION WHEN check_violation THEN NULL;
+ END;
+END $$;
+ROLLBACK;

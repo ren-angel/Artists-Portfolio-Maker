@@ -1,4 +1,5 @@
-import { readerPageNumber } from "../../../../entities/portfolio/templates/kit";
+import { matchRoute, readerPageNumber } from "../../../../entities/portfolio/templates/kit";
+import { routeWantsBusiness } from "../../../../entities/portfolio/templates/Business";
 import { lockedRoute, type Draft } from "@doodallery/shared";
 import { LockScreen } from "../../../../entities/portfolio/LockScreen";
 import { notFound } from "next/navigation";
@@ -6,12 +7,16 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import {
   published,
+  publicBusiness,
+  publicStore,
+  accessGrants,
   publicOrigin,
   brand,
   recordHit,
   visit,
 } from "../../../../shared/lib/server";
 import { Portfolio, matchPage } from "../../../../entities/portfolio/Portfolio";
+import { CartButton } from "../../../../entities/portfolio/store/CartButton";
 import { t } from "../../../../shared/lib/copy";
 import "../../../../shared/ui/ui.css";
 function loadPortfolio(handle: string, path: string[]) {
@@ -76,7 +81,7 @@ export default async function PublicPage({
   searchParams,
 }: Props & { searchParams: Promise<{ page?: string | string[] }> }) {
   const { handle, path = [] } = await params;
-  const { draft, id, locked, audience } = await loadPortfolio(handle, path);
+  const { draft, id, locked, audience, protected: guarded } = await loadPortfolio(handle, path);
   const base = (await headers()).get("x-portfolio-host") === handle ? "" : "/site/" + handle;
   const lock = lockedRoute(locked, path);
   if (lock)
@@ -86,6 +91,12 @@ export default async function PublicPage({
       </main>
     );
   if (!matchPage(draft, path)) notFound();
+  // Live events, numbers and stock badges, only where the page shows them.
+  // A protected page forwards the visitor's grants and is fetched fresh.
+  const wants = routeWantsBusiness(matchRoute(draft, path));
+  const [business, store] = wants
+    ? await Promise.all([publicBusiness(handle, protectedRoute(draft, path, guarded) ? await accessGrants() : []), publicStore(handle)])
+    : [null, null];
   // Count the view after the response is sent; prefetches are not visits.
   const v = await visit();
   if (!v.prefetch)
@@ -109,8 +120,11 @@ export default async function PublicPage({
         brand={brand()}
         track
         audience={audience}
+        business={business}
+        store={store}
         base={base}
       />
+      <CartButton base={base} lang={draft.language} />
       <footer className="bg-paper py-3 text-center text-[11px] text-ink/45">
         <a
           className="underline decoration-ink/20 underline-offset-4 hover:text-ink"

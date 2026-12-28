@@ -22,7 +22,7 @@ export default function PlansSection(props: Common & { catalog: Catalog | null }
           </h2>
           <p className="mt-4 text-[15px] leading-relaxed text-ink/55">
             {tr(
-              "Start free. Choose Artist for your own domain and commissions, or Studio for larger collections and advanced analytics.",
+              "Start free, with your fair calendar, sales and stock included. Choose Artist for your own domain, commissions and more room, or Studio for larger collections and full reports.",
             )}
           </p>
         </div>
@@ -30,7 +30,7 @@ export default function PlansSection(props: Common & { catalog: Catalog | null }
         <div id="plan-cards" className="mt-12">
           {props.catalog ? <>
             <PlanCards l={props.lang} catalog={props.catalog} href="/auth/register" />
-            <div className="mt-12"><CompareTable l={props.lang} catalog={props.catalog} /></div>
+            <div className="mt-12"><CompareTable l={props.lang} catalog={props.catalog} full={false} /></div>
           </> : <p role="status" className="text-center">{tr("Plan details are temporarily unavailable.")}</p>}
         </div>
 

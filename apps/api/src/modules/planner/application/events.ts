@@ -15,6 +15,7 @@ import {
 } from "@doodallery/shared";
 import type { z } from "zod";
 import { assert } from "../../../platform/errors.ts";
+import { publicBusinessCache } from "../../../platform/public-cache.ts";
 import { owned, type Site } from "../../tenancy/index.ts";
 import { planOf } from "../../entitlements/index.ts";
 import {
@@ -53,6 +54,12 @@ const activeSql = (today: string) =>
     and (coalesce(ends_on,starts_on) is null or coalesce(ends_on,starts_on) >= ${today}::date)`;
 
 export const today = (s: Site, now = new Date()) => localDate(now, s.time_zone);
+/** Forgets the site's cached public business data once `work` commits. */
+const dropping = async <T>(site: string, work: Promise<T>) => {
+  const result = await work;
+  publicBusinessCache.delete(site);
+  return result;
+};
 const tagArray = (tags: string[]) => sql`array(select jsonb_array_elements_text(${JSON.stringify(tags)}::jsonb))`;
 
 export const eventSorts = ["starts_on", "application_closes", "name", "updated_at"] as const;
@@ -214,7 +221,8 @@ export function plannerService(db: Database) {
     },
 
     async update(user: string, site: string, id: string, patch: z.infer<typeof plannerEventPatch>) {
-      return db.transaction(async (tx) => {
+      // Making an event private takes effect on the public site at once.
+      return dropping(site, db.transaction(async (tx) => {
         const s = await owned(tx, site, user);
         const day = today(s);
         const current = await load(tx, site, id, day, true);
@@ -229,7 +237,7 @@ export function plannerService(db: Database) {
         }
         await write(tx, site, id, next);
         return load(tx, site, id, day);
-      });
+      }));
     },
 
     async move(user: string, site: string, id: string, status: EventStatus, version: number) {
@@ -251,12 +259,12 @@ export function plannerService(db: Database) {
     },
 
     async remove(user: string, site: string, id: string) {
-      return db.transaction(async (tx) => {
+      return dropping(site, db.transaction(async (tx) => {
         await owned(tx, site, user);
         const r = await rows(tx, sql`delete from planner_events where site_id=${site} and id=${id} returning id`);
         assert(r.length, 404, "not_found");
         return { ok: true };
-      });
+      }));
     },
 
     /** Replaces the event's photos with works from the site's library. */
@@ -305,13 +313,16 @@ export function plannerService(db: Database) {
     },
 
     async setVisibility(user: string, site: string, changes: Partial<Record<BusinessModule, boolean>>) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const s = await owned(tx, site, user);
         for (const [module, value] of Object.entries(changes))
           await tx.execute(sql`insert into business_visibility(site_id,module,public) values(${site},${module},${value})
             on conflict(site_id,module) do update set public=excluded.public,updated_at=now()`);
         return settings(tx, s);
       });
+      // Dropped after the commit, so the next public read sees the switch.
+      publicBusinessCache.delete(site);
+      return result;
     },
   };
 }

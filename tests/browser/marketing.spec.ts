@@ -7,6 +7,9 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) {
     const table = page.getByRole("table", {name:"Compare plans"});
     await expect(table.getByRole("columnheader", {name:/Artist.*Recommended/})).toBeVisible();
     await expect(table.getByRole("row", {name:/Custom domain/})).toContainText("Not included");
+    // The home table shows the portfolio rows and links to the full comparison.
+    await expect(table.getByRole("row", {name:/Store products/})).toHaveCount(0);
+    await expect(table.getByRole("link", {name:/See every limit/})).toHaveAttribute("href","/pricing#plan-comparison");
     await page.getByRole("button", {name:/Yearly/}).click();
     await expect(page.getByRole("link", {name:"Choose Artist"})).toHaveAttribute("href","/auth/register?plan=artist&cycle=yearly");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
@@ -22,6 +25,14 @@ for (const viewport of [{width:1440,height:900},{width:390,height:844}]) {
     await page.getByRole("button",{name:"Clear filters"}).click();
     await expect(page.getByText("14 demo works")).toBeVisible();
     await page.goto("/pricing");
+    const full = page.getByRole("table", {name:"Compare plans"});
+    for (const group of ["Portfolio","Audience and clients","Business: events, sales and stock","Store"])
+      await expect(full.getByRole("columnheader", {name:group, exact:true})).toBeVisible();
+    await expect(full.getByRole("row", {name:/Store products/})).toContainText("1,000");
+    await expect(full.getByRole("row", {name:/Coupons/})).toContainText("Not included");
+    await page.getByText("Does the platform take a cut of my sales?",{exact:true}).click();
+    await expect(page.getByText(/There is no fee per sale on any plan/)).toBeVisible();
+    if (viewport.width >= 1024) await page.screenshot({path:info.outputPath("pricing.png"),fullPage:true, animations:"disabled"});
     await page.getByText("Can I change templates later?",{exact:true}).click();
     await expect(page.getByText(/Your pages, galleries and artwork carry over/)).toBeVisible();
   });

@@ -86,7 +86,7 @@ export function PlanCards({
                 </p>
               )}
               <ul className="mt-6 flex-1 space-y-2.5">
-                {featureRows(l, p).map(([text, on]) => (
+                {featureRows(l, p, catalog).map(([text, on]) => (
                   <li key={text} className={cn("flex items-start gap-2 text-[13px]", !on && (featured ? "text-paper/35" : "text-ink/35"))}>
                     {on ? <Check className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", featured ? "text-mint" : "text-coral")} /> : <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
                     {!on && <span className="sr-only">{tr("Not included", "Não incluso")} · </span>}{text}

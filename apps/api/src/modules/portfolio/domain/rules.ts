@@ -1,4 +1,4 @@
-import { creativeBlockTypes, type Draft } from "@doodallery/shared";
+import { creativeBlockTypes, limitedPages, productPages, type Draft } from "@doodallery/shared";
 import { assert } from "../../../platform/errors.ts";
 
 /* Portfolio invariants enforced on every save and publication. Pure
@@ -7,10 +7,20 @@ import { assert } from "../../../platform/errors.ts";
    the web app in @doodallery/shared. */
 
 /** A downgrade never locks editing: an over-limit site may keep or reduce
-    its pages, but cannot add more until it is within the plan. The home
-    page does not count toward the additional-page quota. */
-export function assertPageQuota(nextPages: number, storedPages: number, additionalPages: number) {
-  assert(nextPages - 1 <= additionalPages || nextPages <= storedPages, 409, "page_limit");
+    its pages, but cannot add more until it is within the plan. Neither the
+    home page nor product pages count toward the page limit (phase 9:
+    products have their own store quota). */
+export function assertPageQuota(next: Draft, previous: Draft, additionalPages: number) {
+  const n = limitedPages(next);
+  assert(n <= additionalPages || n <= limitedPages(previous), 409, "page_limit");
+}
+
+/** Product pages (showcase or sold through store orders). Like pages, a
+    downgrade keeps what is there selling; only adding one past the plan is
+    refused. */
+export function assertStoreProductQuota(next: Draft, previous: Draft, limit: number) {
+  const n = productPages(next);
+  assert(n <= limit || n <= productPages(previous), 403, "plan_limit");
 }
 
 /** The client may reorder or edit artwork metadata, but each artwork must

@@ -8,6 +8,7 @@ import { createApp } from "../apps/api/src/app.ts";
 import { config } from "../apps/api/src/platform/config.ts";
 import { mock } from "../apps/api/src/modules/billing/infrastructure/mock.ts";
 import { connect, sql, first } from "@doodallery/db";
+import { newCreative, plans } from "@doodallery/shared";
 
 /* Billing lifecycle against PostgreSQL with the mock provider. No money moves
    and no provider is contacted. */
@@ -58,6 +59,10 @@ test("plan catalog exposes configurable prices and honest payment methods", asyn
     assert.equal(artist.prices.monthly.amount, 1490);
     assert.equal(artist.prices.yearly.amount, 12900);
     assert.equal(artist.limits.pages, 15);
+    // Phase 9: quotas travel with the catalog, and the store flag with it.
+    assert.deepEqual(artist.quotas, plans.artist.quotas);
+    assert.equal(r.plans.find((p: { id: string }) => p.id === "studio").quotas.activeEvents, null);
+    assert.equal(r.storeOrders, true);
     assert.equal(r.methods.card.recurring, true);
     assert.equal(r.methods.pix.recurring, false);
     assert.equal(r.live, false);
@@ -228,6 +233,31 @@ test("downgrades preserve content: over-limit pages stay editable but cannot gro
     state.draft.pages.push(page(9));
     const grow = await h.request("PUT", "/sites/" + a.site, { version: saved.json().version, draft: state.draft }, a.cookie);
     assert.equal(grow.json().error, "page_limit");
+  } finally {
+    await h.close();
+  }
+});
+
+test("product pages use the store product quota, not the page limit (phase 9)", async () => {
+  const h = await harness();
+  try {
+    const a = await h.artist(); // Free, MAX_PAGES=2 in this harness, 10 store products
+    const state = (await h.request("GET", "/sites/" + a.site, undefined, a.cookie)).json();
+    const page = (n: number) => ({ id: crypto.randomUUID(), title: "P" + n, slug: "p-" + n, inNav: true, blocks: [] });
+    const product = (n: number) => ({ ...page(100 + n), creative: newCreative("product") });
+    state.draft.pages.push(page(1), page(2), ...Array.from({ length: 10 }, (_, n) => product(n)));
+    let saved = await h.request("PUT", "/sites/" + a.site, { version: state.version, draft: state.draft }, a.cookie);
+    assert.equal(saved.statusCode, 200, saved.body);
+    const usage = (await h.request("GET", "/billing", undefined, a.cookie)).json().usage;
+    assert.deepEqual([usage.pages, usage.products], [2, 10]);
+    // A third ordinary page is over the page limit; an 11th product is over the store quota.
+    const more = (extra: object) => h.request("PUT", "/sites/" + a.site, { version: saved.json().version, draft: { ...state.draft, pages: [...state.draft.pages, extra] } }, a.cookie);
+    assert.equal((await more(page(3))).json().error, "page_limit");
+    assert.equal((await more(product(11))).json().error, "plan_limit");
+    // Removing a product frees room for another one.
+    state.draft.pages = state.draft.pages.filter((p: { slug: string }) => p.slug !== "p-100");
+    saved = await h.request("PUT", "/sites/" + a.site, { version: saved.json().version, draft: { ...state.draft, pages: [...state.draft.pages, product(12)] } }, a.cookie);
+    assert.equal(saved.statusCode, 200, saved.body);
   } finally {
     await h.close();
   }

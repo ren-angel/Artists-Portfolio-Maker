@@ -1,7 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { draftSchema, type LockedItem } from "@doodallery/shared";
+import { draftSchema, type LockedItem, type PublicBusiness, type PublicOrder, type PublicStore } from "@doodallery/shared";
 import type { Lang } from "./copy";
 import { apiOrigin, internalHeaders } from "./internal-api";
 export const brand = () => process.env.PLATFORM_NAME || "Doodallery";
@@ -52,6 +52,51 @@ export const published = cache(async (handle: string, chapter = "index", series 
   };
 });
 
+/** Live data for the business sections of a published site. Anonymous reads
+    are the same for everyone, so they are cached for 30 seconds (as on the
+    API); a protected page opened with grants is fetched fresh. A failure
+    never breaks the page: the sections are simply left out. */
+export async function publicBusiness(handle: string, grants: string[] = []): Promise<PublicBusiness | null> {
+  try {
+    const r = await fetch(apiOrigin() + "/public/" + encodeURIComponent(handle) + "/business", {
+      ...(grants.length ? { cache: "no-store" as const } : { next: { revalidate: 30 } }),
+      headers: { ...internalHeaders(), ...(grants.length && { "x-access-grants": grants.join(",") }) },
+    });
+    return r.ok ? ((await r.json()) as PublicBusiness) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The live store (prices, stock, shipping), never cached; null on failure. */
+export async function publicStore(handle: string): Promise<PublicStore | null> {
+  try {
+    const r = await fetch(apiOrigin() + "/public/" + encodeURIComponent(handle) + "/store", {
+      cache: "no-store",
+      headers: internalHeaders(),
+    });
+    return r.ok ? ((await r.json()) as PublicStore) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A buyer's order, opened with the key from the order link; null when the
+    key is wrong (the page then answers 404). */
+export async function publicOrder(handle: string, id: string, key: string): Promise<PublicOrder | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[A-Za-z0-9_-]{43}$/.test(key)) return null;
+  try {
+    const r = await fetch(apiOrigin() + "/internal/public/" + encodeURIComponent(handle) + "/orders/" + id, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "content-type": "application/json", ...internalHeaders() },
+      body: JSON.stringify({ key }),
+    });
+    return r.ok ? ((await r.json()) as PublicOrder) : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Records one aggregate view or click. Never blocks or fails a page. */
 export async function recordHit(hit: {
@@ -99,3 +144,6 @@ export function publicOrigin(handle: string, custom?: string | null) {
     ? (process.env.APP_ORIGIN || "http://localhost:3000") + "/site/" + handle
     : "https://" + handle + "." + domain;
 }
+/** The buyer terms of artist stores, on the platform origin: artist hosts
+    (subdomains and custom domains) do not serve /legal. */
+export const storeTerms = () => (process.env.APP_ORIGIN || "http://localhost:3000") + "/legal/store-buyer";
