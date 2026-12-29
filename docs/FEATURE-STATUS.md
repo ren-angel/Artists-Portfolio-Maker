@@ -55,7 +55,7 @@
 
 ## Creator tools (2 December 2026)
 
-See [CREATOR-TOOLS.md](CREATOR-TOOLS.md). Database-backed suites were written but **not run** in the authoring environment (no PostgreSQL available).
+See [CREATOR-TOOLS.md](CREATOR-TOOLS.md). Database-backed suites were written but not run in the authoring environment (no PostgreSQL available). They first ran against the Docker Compose stack on 24 December 2026 (business tools phase 0) and pass.
 
 | Feature | Status | Notes | Tests |
 | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ See [CREATOR-TOOLS.md](CREATOR-TOOLS.md). Database-backed suites were written bu
 | Password / private-link client access, image authorization, noindex | Implemented, unit-tested | Paid plans | `creator-tools.test.ts`, `creator-flows.test.ts`*, `creator-tools.spec.ts`* |
 | Hide "Made with Doodallery" on paid plans | Implemented | Free always shows it | `creator-tools.test.ts` |
 
-\* written, pending a run against a disposable database and dev servers.
+\* database-backed; written on 2 December, first run on 24 December 2026 against the Docker Compose stack (see [BUSINESS-TOOLS-PLAN.md](BUSINESS-TOOLS-PLAN.md), phase 0).
 
 ## Business tools (24–28 December 2026)
 

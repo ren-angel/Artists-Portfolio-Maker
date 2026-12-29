@@ -18,6 +18,8 @@ Ran on Windows 10 with Node from the local install. **No PostgreSQL server was a
 
 Before release, run the four pending commands against a disposable database and record their results here.
 
+**Update, 24–28 December 2026:** the four pending commands ran against the Docker Compose stack in business tools phase 0 and pass (`pnpm test` 79/79, with the `creator-tools` E2E spec passing after locator fixes). The last full run, on 28 December, was `test:unit` 94/94 and `pnpm test` 140/140, plus 13 functional E2E specs. Details are in the progress section of [BUSINESS-TOOLS-PLAN.md](BUSINESS-TOOLS-PLAN.md).
+
 Branch `refactor/ddd-production-readiness`. All commands below were executed on the development machine (Node 24.22, pnpm 10.32.1, PostgreSQL 16 in Docker on port 5433, Chromium via Playwright 1.65). Nothing ran against production providers.
 
 ## Environment
